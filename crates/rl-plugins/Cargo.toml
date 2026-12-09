@@ -1,0 +1,20 @@
+[package]
+name = "rl-plugins"
+description = "Source plugins as WebAssembly components (wasmtime), behind the `plugins` feature."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+rl-youtube = { path = "../rl-youtube" }
+wasmtime = { version = "50.0.1", default-features = false, features = ["runtime", "cranelift", "component-model", "std", "anyhow"] }
+wasmtime-wasi = { version = "50.0.1", default-features = false, features = ["p2"] }
+tokio.workspace = true
+hyper.workspace = true
+tracing.workspace = true
+anyhow.workspace = true
+
+[lints]
+workspace = true

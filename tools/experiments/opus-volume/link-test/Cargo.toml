@@ -1,0 +1,12 @@
+[package]
+name = "link-test"
+version = "0.0.0"
+edition = "2024"
+
+[dependencies]
+opus = "0.4"
+
+[build-dependencies]
+cc = "1"
+
+[workspace]

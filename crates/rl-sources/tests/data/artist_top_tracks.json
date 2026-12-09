@@ -1,0 +1,6 @@
+{
+  "tracks": [
+    {"album": {"images": [{"url": "https://i.scdn.co/image/album640", "height": 640, "width": 640}]}, "artists": [{"name": "Rick Astley"}], "duration_ms": 213573, "external_ids": {"isrc": "GBARL9300135"}, "id": "4PTG3Z6ehGkBFwjybzWkR8", "is_local": false, "name": "Never Gonna Give You Up", "type": "track"},
+    {"album": {"images": []}, "artists": [{"name": "Rick Astley"}], "duration_ms": 195000, "external_ids": {"isrc": "GBARL8700003"}, "id": "7xQAfvXzm3AkraOtGPWIZg", "is_local": false, "name": "Together Forever", "type": "track"}
+  ]
+}

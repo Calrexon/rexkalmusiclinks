@@ -1,0 +1,31 @@
+[package]
+name = "rezaletlink"
+description = "RezaletLink: the program that ties all components together (rezaletlink.exe)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+rl-voice = { path = "../rl-voice" }
+rl-youtube = { path = "../rl-youtube" }
+rl-player = { path = "../rl-player" }
+rl-api = { path = "../rl-api" }
+rl-sources = { path = "../rl-sources" }
+# Experimental source plugins (WebAssembly components); off by default: `--features plugins`.
+rl-plugins = { path = "../rl-plugins", optional = true }
+tokio.workspace = true
+anyhow.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+
+[features]
+plugins = ["dep:rl-plugins"]
+# Experimental: volume changes inside the Opus packet instead of re-encoding (`RL_PACKET_VOLUME=1`).
+packet-gain = ["rl-player/packet-gain"]
+
+[lints]
+workspace = true

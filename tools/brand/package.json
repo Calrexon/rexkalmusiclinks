@@ -1,0 +1,15 @@
+{
+  "name": "rezaletlink-brand",
+  "private": true,
+  "type": "module",
+  "description": "Renders the Discord bot avatar, the profile banner and the share cards to PNG.",
+  "scripts": {
+    "render": "node render.mjs ../../website/public/brand/rezaletlink/discord ../../.github"
+  },
+  "dependencies": {
+    "@expo-google-fonts/dm-sans": "*",
+    "@expo-google-fonts/jetbrains-mono": "*",
+    "@expo-google-fonts/manrope": "*",
+    "@resvg/resvg-js": "2.6.2"
+  }
+}

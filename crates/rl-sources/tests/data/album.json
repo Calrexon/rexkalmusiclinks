@@ -1,0 +1,25 @@
+{
+  "album_type": "album",
+  "artists": [{"id": "0gxyHStUsqpMadRV0Di1Qt", "name": "Rick Astley", "type": "artist"}],
+  "external_urls": {"spotify": "https://open.spotify.com/album/6eUW0wxWtzkFdaEFsTJto6"},
+  "id": "6eUW0wxWtzkFdaEFsTJto6",
+  "images": [
+    {"url": "https://i.scdn.co/image/album300", "height": 300, "width": 300},
+    {"url": "https://i.scdn.co/image/album640", "height": 640, "width": 640}
+  ],
+  "name": "Whenever You Need Somebody",
+  "total_tracks": 3,
+  "tracks": {
+    "href": "https://api.spotify.com/v1/albums/6eUW0wxWtzkFdaEFsTJto6/tracks?offset=0&limit=2",
+    "items": [
+      {"artists": [{"id": "0gxyHStUsqpMadRV0Di1Qt", "name": "Rick Astley"}], "duration_ms": 213573, "id": "4PTG3Z6ehGkBFwjybzWkR8", "is_local": false, "name": "Never Gonna Give You Up", "track_number": 1, "type": "track"},
+      {"artists": [{"id": "0gxyHStUsqpMadRV0Di1Qt", "name": "Rick Astley"}], "duration_ms": 201000, "id": "5Vcwkd7Gk8a1tfAqd0WAcN", "is_local": false, "name": "Whenever You Need Somebody", "track_number": 2, "type": "track"}
+    ],
+    "limit": 2,
+    "next": "https://api.spotify.com/v1/albums/6eUW0wxWtzkFdaEFsTJto6/tracks?offset=2&limit=2",
+    "offset": 0,
+    "previous": null,
+    "total": 3
+  },
+  "type": "album"
+}

@@ -1,0 +1,15 @@
+Third-party software in RezaletLink
+===================================
+
+RezaletLink is licensed under the GNU Affero General Public License v3.0 (LICENSE).
+This program also contains the following third-party Rust crates. Their licenses
+and notices follow, each with the crates it applies to.
+{{#each licenses}}
+
+================================================================================
+{{{name}}}
+Used by: {{#each used_by}}{{crate.name}} {{crate.version}}{{#unless @last}}, {{/unless}}{{/each}}
+--------------------------------------------------------------------------------
+
+{{{text}}}
+{{/each}}

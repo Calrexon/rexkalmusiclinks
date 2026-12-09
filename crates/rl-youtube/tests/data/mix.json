@@ -1,0 +1,674 @@
+{
+ "cards": {
+  "cardCollectionRenderer": {
+   "cards": [
+    {
+     "cardRenderer": {
+      "cueRanges": [
+       {
+        "endCardActiveMs": "0",
+        "startCardActiveMs": "1",
+        "teaserDurationMs": "6000"
+       }
+      ],
+      "teaser": {
+       "simpleCardTeaserRenderer": {
+        "channelAvatar": {
+         "thumbnails": [
+          {
+           "height": 48,
+           "url": "https://yt3.ggpht.com/_ShEGOdg-t5YGJse14Ooq6FYBZqX_QSlhaTNjG06miYusm5lWm1UroLyVxnYtahADfRTVLtuVQ=s48-c-k-c0x00ffffff-no-rj",
+           "width": 48
+          }
+         ]
+        },
+        "message": {
+         "simpleText": "Rick Astley-Are We There Yet?"
+        },
+        "onTapCommand": {
+         "showEngagementPanelEndpoint": {
+          "engagementPanelExtras": {
+           "sectionListEngagementPanelExtras": {
+            "scrollToItemSectionIdentifier": "infocards-item-section",
+            "scrollToItemSectionOffsetDistance": 88
+           }
+          },
+          "forcePortrait": false,
+          "panelIdentifier": "engagement-panel-structured-description"
+         }
+        }
+       }
+      }
+     }
+    }
+   ],
+   "headerText": {
+    "simpleText": "More from Rick Astley"
+   },
+   "onIconTapCommand": {
+    "showEngagementPanelEndpoint": {
+     "engagementPanelExtras": {
+      "sectionListEngagementPanelExtras": {
+       "scrollToItemSectionIdentifier": "infocards-item-section"
+      }
+     },
+     "forcePortrait": false,
+     "panelIdentifier": "engagement-panel-structured-description"
+    }
+   }
+  }
+ },
+ "contents": {
+  "twoColumnWatchNextResults": {
+   "playlist": {
+    "playlist": {
+     "contents": [
+      {
+       "playlistPanelVideoRenderer": {
+        "actionButtons": [
+         {
+          "slimMetadataToggleButtonRenderer": {
+           "button": {
+            "toggleButtonRenderer": {
+             "accessibilityData": {
+              "accessibilityData": {
+               "label": "I like this"
+              }
+             },
+             "defaultIcon": {
+              "iconType": "LIKE"
+             },
+             "defaultServiceEndpoint": {
+              "commandExecutorCommand": {
+               "commands": [
+                {
+                 "likeEndpoint": {
+                  "likeParams": "Cg0KC2RRdzR3OVdnWGNRMgsIoOW31wYQub7laA%3D%3D",
+                  "status": "LIKE",
+                  "target": {
+                   "videoId": "dQw4w9WgXcQ"
+                  }
+                 }
+                },
+                {
+                 "entityUpdateCommand": {
+                  "entityBatchUpdate": {
+                   "mutations": [
+                    {
+                     "entityKey": "EgtkUXc0dzlXZ1hjUSA-KAE%3D",
+                     "payload": {
+                      "likeStatusEntity": {
+                       "key": "EgtkUXc0dzlXZ1hjUSA-KAE%3D",
+                       "likeStatus": "LIKE"
+                      }
+                     },
+                     "type": "ENTITY_MUTATION_TYPE_REPLACE"
+                    }
+                   ]
+                  }
+                 }
+                }
+               ]
+              }
+             },
+             "isDisabled": false,
+             "isToggled": false,
+             "toggleButtonSupportedData": {
+              "toggleButtonIdData": {
+               "id": "TOGGLE_BUTTON_ID_TYPE_LIKE"
+              }
+             },
+             "toggledAccessibilityData": {
+              "accessibilityData": {
+               "label": "I like this"
+              }
+             },
+             "toggledIcon": {
+              "iconType": "LIKE"
+             },
+             "toggledServiceEndpoint": {
+              "commandExecutorCommand": {
+               "commands": [
+                {
+                 "likeEndpoint": {
+                  "removeLikeParams": "Cg0KC2RRdzR3OVdnWGNRKgsIoOW31wYQseLlaA%3D%3D",
+                  "status": "INDIFFERENT",
+                  "target": {
+                   "videoId": "dQw4w9WgXcQ"
+                  }
+                 }
+                },
+                {
+                 "entityUpdateCommand": {
+                  "entityBatchUpdate": {
+                   "mutations": [
+                    {
+                     "entityKey": "EgtkUXc0dzlXZ1hjUSA-KAE%3D",
+                     "payload": {
+                      "likeStatusEntity": {
+                       "key": "EgtkUXc0dzlXZ1hjUSA-KAE%3D",
+                       "likeStatus": "INDIFFERENT"
+                      }
+                     },
+                     "type": "ENTITY_MUTATION_TYPE_REPLACE"
+                    }
+                   ]
+                  }
+                 }
+                }
+               ]
+              }
+             }
+            }
+           },
+           "isLike": true,
+           "likeStatus": "INDIFFERENT",
+           "likeStatusEntityKey": "EgtkUXc0dzlXZ1hjUSA-KAE%3D"
+          }
+         },
+         {
+          "slimMetadataToggleButtonRenderer": {
+           "button": {
+            "toggleButtonRenderer": {
+             "accessibilityData": {
+              "accessibilityData": {
+               "label": "I dislike this"
+              }
+             },
+             "defaultIcon": {
+              "iconType": "DISLIKE"
+             },
+             "defaultServiceEndpoint": {
+              "commandExecutorCommand": {
+               "commands": [
+                {
+                 "likeEndpoint": {
+                  "dislikeParams": "Cg0KC2RRdzR3OVdnWGNRIgsIoOW31wYQibLmaA%3D%3D",
+                  "status": "DISLIKE",
+                  "target": {
+                   "videoId": "dQw4w9WgXcQ"
+                  }
+                 }
+                },
+                {
+                 "entityUpdateCommand": {
+                  "entityBatchUpdate": {
+                   "mutations": [
+                    {
+                     "entityKey": "EgtkUXc0dzlXZ1hjUSA-KAE%3D",
+                     "payload": {
+                      "likeStatusEntity": {
+                       "key": "EgtkUXc0dzlXZ1hjUSA-KAE%3D",
+                       "likeStatus": "DISLIKE"
+                      }
+                     },
+                     "type": "ENTITY_MUTATION_TYPE_REPLACE"
+                    }
+                   ]
+                  }
+                 }
+                }
+               ]
+              }
+             },
+             "isDisabled": false,
+             "isToggled": false,
+             "toggleButtonSupportedData": {
+              "toggleButtonIdData": {
+               "id": "TOGGLE_BUTTON_ID_TYPE_DISLIKE"
+              }
+             },
+             "toggledAccessibilityData": {
+              "accessibilityData": {
+               "label": "I dislike this"
+              }
+             },
+             "toggledIcon": {
+              "iconType": "DISLIKE"
+             },
+             "toggledServiceEndpoint": {
+              "commandExecutorCommand": {
+               "commands": [
+                {
+                 "likeEndpoint": {
+                  "removeLikeParams": "Cg0KC2RRdzR3OVdnWGNRKgsIoOW31wYQvcfmaA%3D%3D",
+                  "status": "INDIFFERENT",
+                  "target": {
+                   "videoId": "dQw4w9WgXcQ"
+                  }
+                 }
+                },
+                {
+                 "entityUpdateCommand": {
+                  "entityBatchUpdate": {
+                   "mutations": [
+                    {
+                     "entityKey": "EgtkUXc0dzlXZ1hjUSA-KAE%3D",
+                     "payload": {
+                      "likeStatusEntity": {
+                       "key": "EgtkUXc0dzlXZ1hjUSA-KAE%3D",
+                       "likeStatus": "INDIFFERENT"
+                      }
+                     },
+                     "type": "ENTITY_MUTATION_TYPE_REPLACE"
+                    }
+                   ]
+                  }
+                 }
+                }
+               ]
+              }
+             }
+            }
+           },
+           "isDislike": true,
+           "likeStatus": "INDIFFERENT",
+           "likeStatusEntityKey": "EgtkUXc0dzlXZ1hjUSA-KAE%3D"
+          }
+         }
+        ],
+        "darkColorPalette": {
+         "primaryTitleColor": 4293259007,
+         "secondaryTitleColor": 4288917964,
+         "section2Color": 4061667635,
+         "section4Color": 4060876825
+        },
+        "indexText": {
+         "simpleText": "▶"
+        },
+        "lengthText": {
+         "simpleText": "3:34"
+        },
+        "lightColorPalette": {
+         "primaryTitleColor": 4279243545,
+         "secondaryTitleColor": 4283589247,
+         "section2Color": 4075942904,
+         "section4Color": 4074627819
+        },
+        "longBylineText": {
+         "runs": [
+          {
+           "text": "Rick Astley"
+          }
+         ]
+        },
+        "playlistSetVideoId": "56B44F6D10557CC6",
+        "selected": true,
+        "shortBylineText": {
+         "runs": [
+          {
+           "text": "Rick Astley"
+          }
+         ]
+        },
+        "title": {
+         "simpleText": "Rick Astley - Never Gonna Give You Up (Official Video) (4K Remaster)"
+        },
+        "videoId": "dQw4w9WgXcQ"
+       }
+      },
+      {
+       "playlistPanelVideoRenderer": {
+        "darkColorPalette": {
+         "primaryTitleColor": 4293257727,
+         "secondaryTitleColor": 4288915916,
+         "section2Color": 4062126643,
+         "section4Color": 4061073689
+        },
+        "lengthText": {
+         "simpleText": "3:18"
+        },
+        "lightColorPalette": {
+         "primaryTitleColor": 4279243033,
+         "secondaryTitleColor": 4283850116,
+         "section2Color": 4075942648,
+         "section4Color": 4074627051
+        },
+        "longBylineText": {
+         "runs": [
+          {
+           "text": "Modern Talking Offiziell"
+          }
+         ]
+        },
+        "playlistSetVideoId": "289F4A46DF0A30D2",
+        "selected": false,
+        "shortBylineText": {
+         "runs": [
+          {
+           "text": "Modern Talking Offiziell"
+          }
+         ]
+        },
+        "title": {
+         "simpleText": "Modern Talking - Cheri Cheri Lady (Official Video)"
+        },
+        "videoId": "eNvUS-6PTbs"
+       }
+      },
+      {
+       "playlistPanelVideoRenderer": {
+        "darkColorPalette": {
+         "primaryTitleColor": 4294639589,
+         "secondaryTitleColor": 4291153059,
+         "section2Color": 4062521361,
+         "section4Color": 4060810245
+        },
+        "lengthText": {
+         "simpleText": "3:20"
+        },
+        "lightColorPalette": {
+         "primaryTitleColor": 4279769360,
+         "secondaryTitleColor": 4284836677,
+         "section2Color": 4076337393,
+         "section4Color": 4075416541
+        },
+        "longBylineText": {
+         "runs": [
+          {
+           "text": "UnidiscMusic"
+          }
+         ]
+        },
+        "playlistSetVideoId": "017208FAA85233F9",
+        "selected": false,
+        "shortBylineText": {
+         "runs": [
+          {
+           "text": "UnidiscMusic"
+          }
+         ]
+        },
+        "title": {
+         "simpleText": "Irene Cara  - Flashdance What A Feeling (Official Music Video)"
+        },
+        "videoId": "ILWSp0m9G2U"
+       }
+      }
+     ],
+     "currentIndex": 0,
+     "icon": {
+      "iconType": "MIX"
+     },
+     "isCourse": false,
+     "isInfinite": true,
+     "localCurrentIndex": 0,
+     "longBylineText": {
+      "simpleText": "Mixes are playlists YouTube makes for you"
+     },
+     "nextVideoLabel": {
+      "simpleText": "Next"
+     },
+     "ownerName": {
+      "simpleText": "YouTube"
+     },
+     "playlistButtons": {
+      "menuRenderer": {
+       "topLevelButtons": [
+        {
+         "playlistLoopButtonRenderer": {
+          "currentState": "PLAYLIST_LOOP_STATE_NONE",
+          "playlistLoopStateEntityKey": "Eg1SRGRRdzR3OVdnWGNRIOICKAE%3D",
+          "states": [
+           {
+            "playlistLoopButtonStateRenderer": {
+             "button": {
+              "buttonRenderer": {
+               "accessibilityData": {
+                "accessibilityData": {
+                 "label": "Loop playlist"
+                }
+               },
+               "command": {
+                "commandExecutorCommand": {
+                 "commands": [
+                  {
+                   "entityUpdateCommand": {
+                    "entityBatchUpdate": {
+                     "mutations": [
+                      {
+                       "entityKey": "Eg1SRGRRdzR3OVdnWGNRIOICKAE%3D",
+                       "payload": {
+                        "playlistLoopStateEntity": {
+                         "key": "Eg1SRGRRdzR3OVdnWGNRIOICKAE%3D",
+                         "state": "PLAYLIST_LOOP_STATE_ALL"
+                        }
+                       },
+                       "type": "ENTITY_MUTATION_TYPE_REPLACE"
+                      }
+                     ]
+                    }
+                   }
+                  }
+                 ]
+                }
+               },
+               "icon": {
+                "iconType": "LOOP"
+               },
+               "isDisabled": false,
+               "size": "SIZE_DEFAULT",
+               "style": "STYLE_DEFAULT",
+               "tooltip": "Loop playlist"
+              }
+             },
+             "state": "PLAYLIST_LOOP_STATE_NONE"
+            }
+           },
+           {
+            "playlistLoopButtonStateRenderer": {
+             "button": {
+              "buttonRenderer": {
+               "accessibilityData": {
+                "accessibilityData": {
+                 "label": "Loop video"
+                }
+               },
+               "command": {
+                "commandExecutorCommand": {
+                 "commands": [
+                  {
+                   "entityUpdateCommand": {
+                    "entityBatchUpdate": {
+                     "mutations": [
+                      {
+                       "entityKey": "Eg1SRGRRdzR3OVdnWGNRIOICKAE%3D",
+                       "payload": {
+                        "playlistLoopStateEntity": {
+                         "key": "Eg1SRGRRdzR3OVdnWGNRIOICKAE%3D",
+                         "state": "PLAYLIST_LOOP_STATE_ONE"
+                        }
+                       },
+                       "type": "ENTITY_MUTATION_TYPE_REPLACE"
+                      }
+                     ]
+                    }
+                   }
+                  }
+                 ]
+                }
+               },
+               "icon": {
+                "iconType": "LOOP_ACTIVE"
+               },
+               "isDisabled": false,
+               "size": "SIZE_DEFAULT",
+               "style": "STYLE_DEFAULT",
+               "tooltip": "Loop video"
+              }
+             },
+             "state": "PLAYLIST_LOOP_STATE_ALL"
+            }
+           },
+           {
+            "playlistLoopButtonStateRenderer": {
+             "button": {
+              "buttonRenderer": {
+               "accessibilityData": {
+                "accessibilityData": {
+                 "label": "Turn off loop"
+                }
+               },
+               "command": {
+                "commandExecutorCommand": {
+                 "commands": [
+                  {
+                   "entityUpdateCommand": {
+                    "entityBatchUpdate": {
+                     "mutations": [
+                      {
+                       "entityKey": "Eg1SRGRRdzR3OVdnWGNRIOICKAE%3D",
+                       "payload": {
+                        "playlistLoopStateEntity": {
+                         "key": "Eg1SRGRRdzR3OVdnWGNRIOICKAE%3D",
+                         "state": "PLAYLIST_LOOP_STATE_NONE"
+                        }
+                       },
+                       "type": "ENTITY_MUTATION_TYPE_REPLACE"
+                      }
+                     ]
+                    }
+                   }
+                  }
+                 ]
+                }
+               },
+               "icon": {
+                "iconType": "LOOP_ONE_ACTIVE"
+               },
+               "isDisabled": false,
+               "size": "SIZE_DEFAULT",
+               "style": "STYLE_DEFAULT",
+               "tooltip": "Turn off loop"
+              }
+             },
+             "state": "PLAYLIST_LOOP_STATE_ONE"
+            }
+           }
+          ]
+         }
+        },
+        {
+         "toggleButtonRenderer": {
+          "defaultIcon": {
+           "iconType": "SHUFFLE"
+          },
+          "defaultServiceEndpoint": {
+           "signalServiceEndpoint": {
+            "signal": "CLIENT_SIGNAL"
+           }
+          },
+          "defaultTooltip": "Shuffle playlist",
+          "isDisabled": false,
+          "isToggled": false,
+          "size": {
+           "sizeType": "SIZE_DEFAULT"
+          },
+          "style": {
+           "styleType": "STYLE_GREY_TEXT"
+          },
+          "toggledServiceEndpoint": {
+           "signalServiceEndpoint": {
+            "signal": "CLIENT_SIGNAL"
+           }
+          },
+          "toggledStyle": {
+           "styleType": "STYLE_DEFAULT_ACTIVE"
+          },
+          "toggledTooltip": "Shuffle playlist"
+         }
+        }
+       ]
+      }
+     },
+     "playlistId": "RDdQw4w9WgXcQ",
+     "playlistShareUrl": "http://www.youtube.com/watch?v=dQw4w9WgXcQ&list=RDdQw4w9WgXcQ",
+     "shortBylineText": {
+      "simpleText": "YouTube"
+     },
+     "title": "Mix - Rick Astley - Never Gonna Give You Up (Official Video) (4K Remaster)",
+     "titleText": {
+      "simpleText": "Mix - Rick Astley - Never Gonna Give You Up (Official Video) (4K Remaster)"
+     }
+    }
+   }
+  }
+ },
+ "currentVideoEndpoint": {
+  "watchEndpoint": {
+   "index": 0,
+   "loggingContext": {
+    "vssLoggingContext": {
+     "serializedContextData": "Gg1SRGRRdzR3OVdnWGNR"
+    }
+   },
+   "playlistId": "RDdQw4w9WgXcQ",
+   "playlistSetVideoId": "56B44F6D10557CC6",
+   "videoId": "dQw4w9WgXcQ",
+   "watchEndpointSupportedOnesieConfig": {
+    "html5PlaybackOnesieConfig": {
+     "commonConfig": {
+      "url": "https://rr6---sn-u0g3oxu-pnuy.googlevideo.com/initplayback?source=youtube&oeis=1&c=WEB&oad=3200&ovd=3200&oaad=11000&oavd=11000&ocs=700&oewis=1&oputc=1&epbp=1&msp=1&odepv=1&id=750c38c3d5a05dc4&ip=2a02%3Aff0%3A320f%3A2287%3Af0cc%3Ab409%3Af4df%3Ad411&initcwndbps=3221750&mt=1793978731&oweuc="
+     }
+    }
+   }
+  }
+ },
+ "onResponseReceivedEndpoints": [
+  {
+   "loadMarkersCommand": {
+    "entityKeys": [
+     "EgpIRUFUU0VFS0VSIJICKAE%3D"
+    ],
+    "visibleOnLoadKeys": [
+     "EgpIRUFUU0VFS0VSIJICKAE%3D"
+    ]
+   }
+  }
+ ],
+ "pageVisualEffects": [
+  {
+   "cinematicContainerRenderer": {
+    "config": {
+     "animationConfig": {
+      "crossfadeDurationMs": 5000,
+      "crossfadeStartOffset": 1,
+      "maxFrameRate": 30,
+      "minImageUpdateIntervalMs": 5000
+     },
+     "applyClientImageBlur": true,
+     "blurStrength": 5,
+     "bottomColorSourceHeightMultiplier": 0.67,
+     "colorSourceHeightMultiplier": 2,
+     "colorSourceSizeMultiplier": 2.5,
+     "colorSourceWidthMultiplier": 1.5,
+     "darkThemeBackgroundColor": 4278190080,
+     "enableInLightTheme": true,
+     "lightThemeBackgroundColor": 4278190080,
+     "maxBottomColorSourceHeight": 260,
+     "watchFullscreenConfig": {
+      "colorSourceHeightMultiplier": 2,
+      "colorSourceWidthMultiplier": 2,
+      "flatScrimColor": 2566914048,
+      "scrimHeightMultiplier": 2.5,
+      "scrimWidthMultiplier": 2.5
+     }
+    },
+    "gradientColorConfig": [
+     {
+      "darkThemeColor": 2566914048,
+      "startLocation": 0
+     },
+     {
+      "darkThemeColor": 2130706432
+     },
+     {
+      "darkThemeColor": 4278190080,
+      "startLocation": 1
+     }
+    ],
+    "presentationStyle": "CINEMATIC_CONTAINER_PRESENTATION_STYLE_DYNAMIC_BLURRED"
+   }
+  }
+ ]
+}

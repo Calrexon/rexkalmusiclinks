@@ -1,0 +1,49 @@
+[package]
+name = "rl-tools"
+description = "Small developer test tools (traffic recording, M1 voice connect, M3 file playback…)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# The load tool with the packet volume experiment built in (switched on by RL_PACKET_VOLUME=1).
+packet-gain = ["rl-player/packet-gain"]
+
+[dependencies]
+rl-voice = { path = "../rl-voice" }
+rl-dave = { path = "../rl-dave" }
+rl-media = { path = "../rl-media" }
+rl-sender = { path = "../rl-sender" }
+rl-youtube = { path = "../rl-youtube" }
+rl-player = { path = "../rl-player" }
+rl-sources = { path = "../rl-sources" }
+rl-api = { path = "../rl-api" }
+opus.workspace = true
+socket2 = "0.6"
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12", "logging"] }
+tokio.workspace = true
+tokio-tungstenite.workspace = true
+rustls.workspace = true
+futures-util.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
+http-body-util.workspace = true
+bytes.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+anyhow.workspace = true
+rand_core.workspace = true
+
+# load-lavalink: CPU and memory of another process (Lavalink).
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_System_ProcessStatus",
+    "Win32_System_Threading",
+] }
+
+[lints]
+workspace = true

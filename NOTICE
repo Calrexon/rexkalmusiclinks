@@ -1,0 +1,51 @@
+RezaletLink
+Copyright (C) 2026 The RezaletLink authors
+
+This program is free software: you can redistribute it and/or modify it under
+the terms of the GNU Affero General Public License, version 3, as published by
+the Free Software Foundation (see LICENSE).
+
+Commercial licensing
+--------------------
+Personal, hobby and community use (for example running your own Discord bot)
+is free under the AGPL-3.0. If you want to sell RezaletLink, include it in a
+commercial product or service, or use it without the AGPL-3.0 obligations
+(publishing the source of your modified version to its users), ask for a
+separate commercial license through GitHub (https://github.com/rezaletdev) or on
+the RezaletBot Discord server.
+
+Third-party material
+--------------------
+The numeric AAC / SBR tables (ISO/IEC 14496-3 constants) in
+crates/rl-media/src/aac_decoder/tables.rs and sbr_tables.rs were extracted from
+libxaac (https://github.com/ittiam-systems/libxaac, commit 2fbadd57),
+licensed under the Apache License, Version 2.0:
+
+    Copyright (C) 2018, 2023 The Android Open Source Project
+    Originally developed and contributed by Ittiam Systems Pvt. Ltd, Bangalore
+
+The numeric MP3 tables (ISO/IEC 11172-3 constants: Huffman codes, scalefactor
+bands, synthesis window) in crates/rl-media/src/mp3/tables.rs were generated
+from minimp3 (https://github.com/lieff/minimp3), dedicated to the public domain
+(CC0 1.0); no obligations, mentioned as a courtesy.
+
+The karaoke, tremolo, vibrato, distortion, channelMix and lowPass filters in
+crates/rl-media/src/filter/effects.rs follow the behaviour of lavadsp
+(https://github.com/natanbc/lavadsp, commit 4411ccea), the filters Lavalink
+uses, licensed under the Apache License, Version 2.0: the formulas, constants
+and defaults were matched so that bots sound the same; the code is our own.
+
+The reverb in crates/rl-media/src/filter/ambience.rs is Freeverb (Jezar at
+Dreampoint), released into the public domain: its comb and all-pass tunings
+and scaling constants are used. The other effects in that file (echo, chorus,
+flanger, phaser, compressor, highPass) are our own code from textbook forms;
+only their parameter names, units and ranges follow NodeLink
+(https://github.com/PerformanC/NodeLink) so its clients work. No NodeLink code
+is used.
+
+The n/sig locating patterns in crates/rl-signature were ported from yt-dlp ejs
+(https://github.com/yt-dlp/ejs), released into the public domain (Unlicense).
+
+Compiled releases also contain third-party Rust crates under permissive
+licenses (MIT, Apache-2.0, Apache-2.0 WITH LLVM-exception, BSD, ISC, Zlib and others); their license texts are
+shipped with each release in THIRD_PARTY_LICENSES.

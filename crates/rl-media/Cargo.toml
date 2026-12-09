@@ -1,0 +1,27 @@
+[package]
+name = "rl-media"
+description = "WebM parsing, Opus passthrough/decoding/encoding and filters."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# Volume change inside the Opus packet (`celt_gain`), in C against libopus internals. Off by
+# default: an experiment, verified on Windows x64 and Linux x64 only.
+packet-gain = ["dep:cc", "dep:opusic-sys"]
+
+[dependencies]
+opus.workspace = true
+opusic-sys = { workspace = true, optional = true }
+serde_json.workspace = true
+
+[build-dependencies]
+cc = { workspace = true, optional = true }
+
+[dev-dependencies]
+sha2.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,75 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+# rl-plugins (wasmtime, minutes to compile) only builds with `--features rezaletlink/plugins` or
+# `-p rl-plugins`; plain `cargo build/test/clippy` leave it out. CI has a job of its own for it.
+default-members = [
+    "crates/rezaletlink",
+    "crates/rl-api",
+    "crates/rl-dave",
+    "crates/rl-media",
+    "crates/rl-player",
+    "crates/rl-sender",
+    "crates/rl-signature",
+    "crates/rl-sources",
+    "crates/rl-tools",
+    "crates/rl-voice",
+    "crates/rl-youtube",
+]
+
+[workspace.package]
+version = "1.7.0"
+edition = "2024"
+rust-version = "1.85"
+license = "AGPL-3.0-only"
+publish = false
+
+# Only the "building blocks" allowed in §0. No Discord/voice library (songbird, davey…) is added.
+[workspace.dependencies]
+tokio = { version = "1", features = ["full"] }
+tokio-tungstenite = { version = "0.26", features = ["rustls-tls-webpki-roots"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+hyper = { version = "1", features = ["full"] }
+hyper-util = { version = "0.1", features = ["full"] }
+http-body-util = "0.1"
+bytes = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+anyhow = "1"
+# Cryptographic primitives (§0 decision): the math comes from RustCrypto, the protocol is ours.
+p256 = { version = "0.13", features = ["ecdh", "ecdsa"] }
+hkdf = "0.12"
+hmac = "0.12"
+sha2 = "0.10"
+aes-gcm = "0.10"
+rand_core = { version = "0.6", features = ["getrandom"] }
+# Opus encoder/decoder (§0 decision: libopus binding; only on the volume/filter path).
+opus = "0.4"
+# The libopus build behind `opus`, pinned exactly: rl-media's `packet-gain` feature calls libopus
+# internals through the headers in crates/rl-media/opus-internal, which belong to this version.
+opusic-sys = "=0.7.7"
+cc = "1"
+# HTTPS client: with the ring provider (not aws-lc-rs, 05.11 decision).
+hyper-rustls = { version = "0.27", default-features = false, features = ["http1", "tls12", "ring", "webpki-roots", "logging"] }
+
+[workspace.lints.rust]
+unsafe_code = "warn"
+# `cfg(fuzzing)`: set by cargo-fuzz (fuzz/).
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)"] }
+
+[workspace.lints.clippy]
+dbg_macro = "warn"
+
+[profile.release]
+debug = 1
+
+# Distribution builds (CI release, Docker): like release but without debug info, which on Linux and
+# macOS is embedded in the binary (~100 MB instead of ~12 MB). `cargo build --profile dist`.
+[profile.dist]
+inherits = "release"
+debug = 0
+strip = "debuginfo"
+

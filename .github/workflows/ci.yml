@@ -1,0 +1,168 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  # Run by hand from the Actions tab (also runs the macOS tests).
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  fmt:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - run: cargo fmt --all --check
+      # Every third-party license is one about.toml accepts (both builds), so a release does
+      # not fail on it later.
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about
+      - run: |
+          cargo about generate -c about.toml -m crates/rezaletlink/Cargo.toml about.hbs -o /dev/null
+          cargo about generate -c about.toml -m crates/rezaletlink/Cargo.toml --features plugins about.hbs -o /dev/null
+
+  test:
+    name: test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-24.04 # Linux x86_64
+          - ubuntu-24.04-arm # Linux ARM64
+          - windows-2022 # Windows x86_64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      # libopus is built from source with cmake (opusic-sys); runners have cmake and a C compiler.
+      # The default members: everything but rl-plugins (the `plugins` job below).
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
+      # Release builds have packet volume (packet-gain): its C glue is built and tested here too.
+      - run: cargo clippy -p rl-media -p rl-player -p rezaletlink --features rezaletlink/packet-gain --all-targets -- -D warnings
+      - run: cargo test -p rl-media -p rl-player --features rl-player/packet-gain
+
+  # Source plugins (crates/rl-plugins, wasmtime): the example plugins are rebuilt for
+  # wasm32-wasip2 and the host is tested against the fresh test plugin, not the committed one.
+  plugins:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+          targets: wasm32-wasip2
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            plugins/radiosearch
+            plugins/iarchive
+            plugins/testplugin
+      - name: example plugins
+        run: |
+          for p in plugins/*/; do
+            (cd "$p" && cargo fmt --check && cargo build --release --locked --target wasm32-wasip2)
+          done
+      - run: cargo clippy -p rl-plugins -p rezaletlink --features rezaletlink/plugins --all-targets -- -D warnings
+      - run: cargo test -p rl-plugins -p rezaletlink --features rezaletlink/plugins
+        env:
+          RL_TEST_PLUGIN: ${{ github.workspace }}/plugins/testplugin/target/wasm32-wasip2/release/testplugin.wasm
+
+  # macOS is built but not a tested platform yet, and GitHub's macOS arm64 runners are often
+  # unavailable (a job that never gets one marks the whole run failed): run by hand only.
+  test-macos:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: macos-15
+    continue-on-error: true
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test
+      - run: cargo test -p rl-media -p rl-player --features rl-player/packet-gain
+
+  release:
+    name: release (${{ matrix.target }}${{ matrix.plugins && ', plugins' || '' }})
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [fmt, test, plugins]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Built on Ubuntu 22.04 (glibc 2.35) so the binary also runs on older distributions.
+          - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu, exe: rezaletlink }
+          - { os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu, exe: rezaletlink }
+          - { os: windows-2022, target: x86_64-pc-windows-msvc, exe: rezaletlink.exe }
+          - { os: macos-15, target: aarch64-apple-darwin, exe: rezaletlink, optional: true }
+          # The same with source plugin support (`rezaletlink-plugins-<tag>-<target>`): about
+          # twice the size, so a build of its own.
+          - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu, exe: rezaletlink, plugins: true }
+          - { os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu, exe: rezaletlink, plugins: true }
+          - { os: windows-2022, target: x86_64-pc-windows-msvc, exe: rezaletlink.exe, plugins: true }
+          - { os: macos-15, target: aarch64-apple-darwin, exe: rezaletlink, plugins: true, optional: true }
+    runs-on: ${{ matrix.os }}
+    # Each archive is uploaded by its own job: a missing macOS runner does not stop the others.
+    continue-on-error: ${{ matrix.optional == true }}
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --profile dist -p rezaletlink --features packet-gain${{ matrix.plugins && ',plugins' || '' }}
+      # The licenses and notices of the third-party crates in this build (NOTICE refers to it).
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about
+      - run: cargo about generate -c about.toml -m crates/rezaletlink/Cargo.toml --features packet-gain${{ matrix.plugins && ',plugins' || '' }} about.hbs -o THIRD_PARTY_LICENSES
+      - name: package
+        shell: bash
+        run: |
+          name="rezaletlink-${{ matrix.plugins && 'plugins-' || '' }}${GITHUB_REF_NAME}-${{ matrix.target }}"
+          mkdir "$name"
+          cp "target/dist/${{ matrix.exe }}" "$name/"
+          cp LICENSE NOTICE THIRD_PARTY_LICENSES README.md rezaletlink.example.toml "$name/"
+          if [ "${{ matrix.plugins }}" = "true" ]; then
+            rustup target add wasm32-wasip2
+            mkdir "$name/plugins"
+            for p in radiosearch iarchive; do
+              (cd "plugins/$p" && cargo build --release --locked --target wasm32-wasip2)
+              cp "plugins/$p/target/wasm32-wasip2/release/$p.wasm" "$name/plugins/"
+            done
+            cp plugins/README.md "$name/plugins/"
+            cp crates/rl-plugins/wit/plugin.wit "$name/plugins/"
+          fi
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            7z a "$name.zip" "$name" > /dev/null
+            echo "ASSET=$name.zip" >> "$GITHUB_ENV"
+          else
+            tar czf "$name.tar.gz" "$name"
+            echo "ASSET=$name.tar.gz" >> "$GITHUB_ENV"
+          fi
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ env.ASSET }}
+
+  # The container image from the Linux binaries above (ghcr.io/rezaletdev/rezaletlink).
+  docker:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: release
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/docker.yml
+    with:
+      tag: ${{ github.ref_name }}

@@ -1,0 +1,25 @@
+{
+  "collaborative": false,
+  "description": "deneme",
+  "external_urls": {"spotify": "https://open.spotify.com/playlist/3cEYpjA9oz9GiPac4AsH4n"},
+  "id": "3cEYpjA9oz9GiPac4AsH4n",
+  "images": [{"url": "https://mosaic.scdn.co/640/liste", "height": null, "width": null}],
+  "name": "Yol Şarkıları",
+  "owner": {"display_name": "Mustafa", "id": "mustafa123", "type": "user"},
+  "public": true,
+  "tracks": {
+    "href": "https://api.spotify.com/v1/playlists/3cEYpjA9oz9GiPac4AsH4n/tracks?offset=0&limit=4",
+    "items": [
+      {"added_at": "2026-01-01T00:00:00Z", "is_local": false, "track": {"album": {"images": [{"url": "https://i.scdn.co/image/olurum640", "height": 640, "width": 640}]}, "artists": [{"name": "Tarkan"}], "duration_ms": 228000, "external_ids": {"isrc": "TRA019700001"}, "id": "1lCRw5FEZ1gPDNPzy1K4zW", "is_local": false, "name": "Şımarık", "type": "track"}},
+      {"added_at": "2026-01-01T00:00:00Z", "is_local": false, "track": null},
+      {"added_at": "2026-01-01T00:00:00Z", "is_local": true, "track": {"artists": [{"name": "Yerel"}], "duration_ms": 1000, "id": null, "is_local": true, "name": "yerel.mp3", "type": "track"}},
+      {"added_at": "2026-01-01T00:00:00Z", "is_local": false, "track": {"id": "5EpisodeAbcdEfghIjklMn", "name": "Podcast bölümü", "duration_ms": 3600000, "type": "episode"}}
+    ],
+    "limit": 4,
+    "next": "https://api.spotify.com/v1/playlists/3cEYpjA9oz9GiPac4AsH4n/tracks?offset=4&limit=4",
+    "offset": 0,
+    "previous": null,
+    "total": 5
+  },
+  "type": "playlist"
+}

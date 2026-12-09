@@ -1,0 +1,19 @@
+[package]
+name = "rl-sources"
+description = "Spotify Web API client, Spotify → YouTube matching and the SoundCloud source."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+sha2.workspace = true
+rl-youtube = { path = "../rl-youtube" }
+tokio.workspace = true
+hyper.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true

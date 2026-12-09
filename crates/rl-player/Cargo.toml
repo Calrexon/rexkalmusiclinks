@@ -1,0 +1,31 @@
+[package]
+name = "rl-player"
+description = "Audio engine: per-player voice gateway + DAVE + sender + playback; takes commands, emits events."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# See rl-media: volume change inside the Opus packet, used when `RL_PACKET_VOLUME=1`.
+packet-gain = ["rl-media/packet-gain"]
+
+[dependencies]
+rl-voice = { path = "../rl-voice" }
+rl-dave = { path = "../rl-dave" }
+rl-sender = { path = "../rl-sender" }
+rl-media = { path = "../rl-media" }
+rl-youtube = { path = "../rl-youtube" }
+rl-sources = { path = "../rl-sources" }
+tokio.workspace = true
+serde_json.workspace = true
+hyper.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+opus.workspace = true
+tokio-tungstenite.workspace = true
+
+[lints]
+workspace = true

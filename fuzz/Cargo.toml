@@ -1,0 +1,64 @@
+# Fuzz targets for the parsers that read untrusted input (YouTube media, Discord DAVE/MLS).
+# Separate workspace: needs nightly and cargo-fuzz (Linux/macOS). See fuzz/README.md.
+[package]
+name = "rl-fuzz"
+version = "0.0.0"
+edition = "2021"
+publish = false
+license = "AGPL-3.0-only"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+rl-media = { path = "../crates/rl-media" }
+rl-dave = { path = "../crates/rl-dave" }
+
+[workspace]
+members = ["."]
+
+[profile.release]
+debug = 1
+
+[[bin]]
+name = "webm"
+path = "fuzz_targets/webm.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "mp4_aac"
+path = "fuzz_targets/mp4_aac.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "aac"
+path = "fuzz_targets/aac.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "ogg"
+path = "fuzz_targets/ogg.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "mls"
+path = "fuzz_targets/mls.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "dave_session"
+path = "fuzz_targets/dave_session.rs"
+test = false
+doc = false
+bench = false

@@ -1,0 +1,19 @@
+# The published image (ghcr.io/rezaletdev/rezaletlink), built by .github/workflows/docker.yml.
+#
+# Nothing is compiled here: the binaries come from the GitHub release (built natively on
+# x86_64 and ARM64 runners) and are placed in bin/amd64/ and bin/arm64/ before the build.
+# To build from source instead, use Dockerfile.
+
+FROM debian:bookworm-slim
+ARG TARGETARCH
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --system --uid 10001 rezaletlink
+COPY --chmod=755 bin/${TARGETARCH}/rezaletlink /usr/local/bin/rezaletlink
+# LICENSE, NOTICE and THIRD_PARTY_LICENSES from the same archive.
+COPY bin/${TARGETARCH}/doc/ /usr/share/doc/rezaletlink/
+USER rezaletlink
+WORKDIR /config
+EXPOSE 2334
+ENTRYPOINT ["rezaletlink"]
+CMD ["/config/rezaletlink.toml"]

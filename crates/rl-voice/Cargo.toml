@@ -1,0 +1,21 @@
+[package]
+name = "rl-voice"
+description = "Discord voice gateway (WSS), UDP + IP discovery, RTP and transport encryption."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+tokio.workspace = true
+tokio-tungstenite.workspace = true
+rustls.workspace = true
+futures-util.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+anyhow.workspace = true
+aes-gcm.workspace = true
+
+[lints]
+workspace = true

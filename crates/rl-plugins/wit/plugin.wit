@@ -1,0 +1,218 @@
+// RezaletLink source plugins, interface 1.1.
+//
+// A plugin answers identifiers that start with one of its prefixes (e.g. `radiosearch:jazz`).
+// It returns tracks whose audio RezaletLink plays itself: an http(s) url (RezaletLink's HTTP
+// source) or a YouTube video id. A plugin never touches audio, files, sockets or the
+// environment; its only way out is `host.http`.
+//
+// The audio of a track is fixed when it is loaded: a plugin whose urls expire should return
+// `redirect` (load through RezaletLink's own sources) or YouTube ids instead.
+//
+// Compatibility: 1.x versions only add new interfaces; the records and functions below do not
+// change. A plugin built for 1.0 loads in every 1.x RezaletLink.
+//
+// 1.1 adds two optional interfaces a plugin may export next to `source`:
+// - `resolver`: the audio of the plugin's url tracks is asked for when a track starts playing
+//   (and again when it expires), instead of being fixed when it is loaded;
+// - `lyrics`: the plugin finds lyrics for any track (LavaLyrics' endpoints and events).
+// Build against the world that names what the plugin exports: `plugin` (1.0), `plugin-resolver`,
+// `plugin-lyrics` or `plugin-full`.
+package rezaletlink:plugin@1.1.0;
+
+interface types {
+  /// Where a track's audio is.
+  variant audio {
+    /// An http(s) url of an audio file or stream (MP3, AAC, Ogg, WebM, MP4); played by
+    /// RezaletLink's HTTP source, which must be switched on (`http = true`).
+    url(string),
+    /// A YouTube video id (11 characters); played like any YouTube track.
+    youtube(string),
+  }
+
+  record track {
+    title: string,
+    author: string,
+    /// 0 for a live stream.
+    length-ms: u64,
+    is-stream: bool,
+    audio: audio,
+    /// A page about the track (Lavalink `uri`); when none, the audio url or YouTube link.
+    page-url: option<string>,
+    artwork-url: option<string>,
+    isrc: option<string>,
+  }
+
+  record playlist {
+    name: string,
+    tracks: list<track>,
+    /// The track to start from (an index into `tracks`).
+    selected: option<u32>,
+  }
+
+  variant load-result {
+    /// One track (a link to a track).
+    track(track),
+    /// A list (an album, a playlist).
+    playlist(playlist),
+    /// Search results.
+    search(list<track>),
+    /// Load this identifier with RezaletLink's own sources instead (e.g. `ytsearch:artist -
+    /// title`, a YouTube link); plugins are not asked again.
+    redirect(string),
+    /// Nothing found.
+    empty,
+    /// A failure, shown to the client.
+    error(string),
+  }
+
+  enum method {
+    get,
+    head,
+    post,
+    put,
+    patch,
+    delete,
+  }
+
+  record request {
+    method: method,
+    url: string,
+    /// Request headers; `host`, `content-length`, `connection` and the like are set by
+    /// RezaletLink and ignored here. A `user-agent` replaces RezaletLink's.
+    headers: list<tuple<string, string>>,
+    body: list<u8>,
+  }
+
+  record response {
+    /// The status of the last response (redirects are followed).
+    status: u16,
+    headers: list<tuple<string, string>>,
+    body: list<u8>,
+  }
+}
+
+/// What RezaletLink gives a plugin.
+interface host {
+  use types.{request, response};
+
+  /// An HTTP request made by RezaletLink: public addresses only (unless the operator allows
+  /// private ones), redirects followed, a size and time limit, and a limited number per call.
+  /// `err` when it could not be made or was refused; any status is `ok`.
+  http: func(request: request) -> result<response, string>;
+
+  /// The operator's setting `plugin.<name>.<key>` from rezaletlink.toml, if set.
+  config: func(key: string) -> option<string>;
+
+  /// A line in RezaletLink's log.
+  log: func(message: string);
+}
+
+/// What a plugin gives RezaletLink.
+interface source {
+  use types.{load-result};
+
+  /// The plugin's name: lowercase letters, digits and `-`, at most 32 characters. Shown in
+  /// `sourceManagers` and used for its settings (`plugin.<name>.<key>`).
+  name: func() -> string;
+
+  /// Identifier prefixes the plugin answers, each ending in `:` (e.g. ["radiosearch:"]).
+  /// RezaletLink's own prefixes and url schemes cannot be taken.
+  prefixes: func() -> list<string>;
+
+  /// Loads an identifier that starts with one of the prefixes (as the client sent it,
+  /// trimmed, with the prefix in lowercase: `Radio:x` arrives as `radio:x`). Every call runs in
+  /// a new instance: nothing is kept between calls.
+  load: func(identifier: string) -> load-result;
+}
+
+/// 1.1, optional: play-time audio. When a plugin exports this, its tracks with `audio: url(u)`
+/// are not played from `u`: `u` is a token (an http(s) url, e.g. the track's page) that is
+/// handed to `resolve` when the track starts, and again when the audio it gave stops answering
+/// (an expired signed url). Tracks with a YouTube id are played as before.
+///
+/// Such tracks show the plugin's name as their `sourceName`. A track code holds the token, so
+/// `resolve` must expect any token, including ones it never gave out.
+interface resolver {
+  use types.{audio};
+
+  /// The audio of the track whose token is `url`: an http(s) url (played by RezaletLink's HTTP
+  /// source, which must be switched on) or a YouTube video id. When it is asked again because
+  /// the audio expired, it must give the same file (the download continues from the same byte)
+  /// and not a YouTube id.
+  resolve: func(url: string) -> result<audio, string>;
+}
+
+/// 1.1, optional: lyrics. Asked for a track's lyrics before RezaletLink's own (LRCLIB), in the
+/// order the plugins were loaded; the first that finds some wins.
+interface lyrics {
+  record query {
+    title: string,
+    author: string,
+    /// 0 when unknown.
+    length-ms: u64,
+    /// The track's `sourceName` (`youtube`, `spotify`, a plugin's name...).
+    source-name: string,
+    /// The track's `identifier`.
+    identifier: string,
+    /// The track's `uri`, if any.
+    page-url: option<string>,
+    isrc: option<string>,
+  }
+
+  record line {
+    /// When the line starts, from the start of the track.
+    timestamp-ms: u64,
+    /// How long it lasts; 0 when unknown.
+    duration-ms: u64,
+    text: string,
+  }
+
+  record found {
+    /// Who the lyrics come from, shown to the client (e.g. "Genius").
+    provider: string,
+    /// The whole text, if the provider has it.
+    text: option<string>,
+    /// Timed lines, in order; empty when the lyrics are not timed.
+    lines: list<line>,
+  }
+
+  /// The lyrics of the track: `ok(none)` when the plugin has none (the next one is asked).
+  find: func(query: query) -> result<option<found>, string>;
+}
+
+/// A source plugin (1.0).
+world plugin {
+  import host;
+  export source;
+}
+
+/// A source plugin whose url tracks are resolved when they play.
+world plugin-resolver {
+  include plugin;
+  export resolver;
+}
+
+/// A source plugin that also finds lyrics. A plugin that only finds lyrics names no prefixes.
+world plugin-lyrics {
+  include plugin;
+  export lyrics;
+}
+
+/// Both.
+world plugin-full {
+  include plugin;
+  export resolver;
+  export lyrics;
+}
+
+/// For RezaletLink itself (it binds each optional interface on its own): not for plugins.
+world host-resolver {
+  import host;
+  export resolver;
+}
+
+/// For RezaletLink itself: not for plugins.
+world host-lyrics {
+  import host;
+  export lyrics;
+}

@@ -1,0 +1,805 @@
+{
+ "contents": {
+  "twoColumnBrowseResultsRenderer": {
+   "tabs": [
+    {
+     "tabRenderer": {
+      "content": {
+       "sectionListRenderer": {
+        "contents": [
+         {
+          "itemSectionRenderer": {
+           "contents": [
+            {
+             "lockupViewModel": {
+              "contentId": "fOT0BUpITw8",
+              "contentImage": {
+               "thumbnailViewModel": {
+                "overlays": [
+                 {
+                  "thumbnailBottomOverlayViewModel": {
+                   "badges": [
+                    {
+                     "thumbnailBadgeViewModel": {
+                      "animatedText": "Now playing",
+                      "animationActivationEntityKey": "Eh8veW91dHViZS9hcHAvd2F0Y2gvcGxheWVyX3N0YXRlIMMCKAE%3D",
+                      "animationActivationEntitySelectorType": "THUMBNAIL_BADGE_ANIMATION_ENTITY_SELECTOR_TYPE_PLAYER_STATE",
+                      "animationActivationTargetId": "fOT0BUpITw8",
+                      "badgeStyle": "THUMBNAIL_OVERLAY_BADGE_STYLE_DEFAULT",
+                      "icon": {},
+                      "inlinePlaybackBadgeData": {
+                       "replicateAsTimestamp": true
+                      },
+                      "lottieData": {
+                       "settings": {
+                        "loop": true
+                       },
+                       "url": "https://www.gstatic.com/youtube/img/lottie/audio_indicator/audio_indicator_v2.json"
+                      },
+                      "text": "3:55"
+                     }
+                    }
+                   ]
+                  }
+                 },
+                 {
+                  "thumbnailHoverOverlayToggleActionsViewModel": {
+                   "buttons": [
+                    {
+                     "toggleButtonViewModel": {
+                      "defaultButtonViewModel": {
+                       "buttonViewModel": {
+                        "accessibilityText": "Watch later",
+                        "buttonSize": "BUTTON_VIEW_MODEL_SIZE_COMPACT",
+                        "iconName": "WATCH_LATER",
+                        "state": "BUTTON_VIEW_MODEL_STATE_ACTIVE",
+                        "style": "BUTTON_VIEW_MODEL_STYLE_OVERLAY_DARK",
+                        "type": "BUTTON_VIEW_MODEL_TYPE_TONAL"
+                       }
+                      },
+                      "isToggled": false,
+                      "toggledButtonViewModel": {
+                       "buttonViewModel": {
+                        "accessibilityText": "Added",
+                        "buttonSize": "BUTTON_VIEW_MODEL_SIZE_COMPACT",
+                        "iconName": "CHECK",
+                        "state": "BUTTON_VIEW_MODEL_STATE_ACTIVE",
+                        "style": "BUTTON_VIEW_MODEL_STYLE_OVERLAY_DARK",
+                        "type": "BUTTON_VIEW_MODEL_TYPE_TONAL"
+                       }
+                      }
+                     }
+                    },
+                    {
+                     "toggleButtonViewModel": {
+                      "defaultButtonViewModel": {
+                       "buttonViewModel": {
+                        "accessibilityText": "Add to queue",
+                        "buttonSize": "BUTTON_VIEW_MODEL_SIZE_COMPACT",
+                        "iconName": "ADD_TO_QUEUE_TAIL",
+                        "state": "BUTTON_VIEW_MODEL_STATE_ACTIVE",
+                        "style": "BUTTON_VIEW_MODEL_STYLE_OVERLAY_DARK",
+                        "type": "BUTTON_VIEW_MODEL_TYPE_TONAL"
+                       }
+                      },
+                      "isToggled": false,
+                      "toggledButtonViewModel": {
+                       "buttonViewModel": {
+                        "accessibilityText": "Added",
+                        "buttonSize": "BUTTON_VIEW_MODEL_SIZE_COMPACT",
+                        "iconName": "CHECK",
+                        "state": "BUTTON_VIEW_MODEL_STATE_ACTIVE",
+                        "style": "BUTTON_VIEW_MODEL_STYLE_OVERLAY_DARK",
+                        "type": "BUTTON_VIEW_MODEL_TYPE_TONAL"
+                       }
+                      }
+                     }
+                    }
+                   ]
+                  }
+                 }
+                ]
+               }
+              },
+              "contentType": "LOCKUP_CONTENT_TYPE_VIDEO",
+              "metadata": {
+               "lockupMetadataViewModel": {
+                "metadata": {
+                 "contentMetadataViewModel": {
+                  "delimiter": " • ",
+                  "metadataRows": [
+                   {
+                    "metadataParts": [
+                     {
+                      "text": {
+                       "attachmentRuns": [
+                        {
+                         "alignment": "ALIGNMENT_VERTICAL_CENTER",
+                         "element": {
+                          "properties": {
+                           "layoutProperties": {
+                            "height": {
+                             "unit": "DIMENSION_UNIT_POINT",
+                             "value": 14
+                            },
+                            "margin": {
+                             "left": {
+                              "unit": "DIMENSION_UNIT_POINT",
+                              "value": 4
+                             }
+                            },
+                            "width": {
+                             "unit": "DIMENSION_UNIT_POINT",
+                             "value": 14
+                            }
+                           }
+                          },
+                          "type": {
+                           "imageType": {}
+                          }
+                         },
+                         "length": 0,
+                         "startIndex": 10
+                        }
+                       ],
+                       "commandRuns": [
+                        {
+                         "length": 10,
+                         "startIndex": 0
+                        }
+                       ],
+                       "content": "Peso Pluma",
+                       "styleRuns": [
+                        {
+                         "length": 10,
+                         "startIndex": 0,
+                         "weightLabel": "FONT_WEIGHT_NORMAL"
+                        },
+                        {
+                         "startIndex": 10,
+                         "styleRunExtensions": {
+                          "styleRunColorMapExtension": {
+                           "colorMap": [
+                            {
+                             "key": "USER_INTERFACE_THEME_DARK",
+                             "value": 4289374890
+                            },
+                            {
+                             "key": "USER_INTERFACE_THEME_LIGHT",
+                             "value": 4284506208
+                            }
+                           ]
+                          }
+                         }
+                        }
+                       ]
+                      }
+                     }
+                    ]
+                   },
+                   {
+                    "metadataParts": [
+                     {
+                      "text": {
+                       "content": "774M views"
+                      }
+                     },
+                     {
+                      "accessibilityLabel": "2 years ago",
+                      "text": {
+                       "content": "2 years ago"
+                      }
+                     }
+                    ]
+                   }
+                  ]
+                 }
+                },
+                "title": {
+                 "content": "BELLAKEO (Video Oficial) - Peso Pluma, Anitta"
+                }
+               }
+              }
+             }
+            },
+            {
+             "lockupViewModel": {
+              "contentId": "NFvDHYMzj9U",
+              "contentImage": {
+               "thumbnailViewModel": {
+                "overlays": [
+                 {
+                  "thumbnailBottomOverlayViewModel": {
+                   "badges": [
+                    {
+                     "thumbnailBadgeViewModel": {
+                      "animatedText": "Now playing",
+                      "animationActivationEntityKey": "Eh8veW91dHViZS9hcHAvd2F0Y2gvcGxheWVyX3N0YXRlIMMCKAE%3D",
+                      "animationActivationEntitySelectorType": "THUMBNAIL_BADGE_ANIMATION_ENTITY_SELECTOR_TYPE_PLAYER_STATE",
+                      "animationActivationTargetId": "NFvDHYMzj9U",
+                      "badgeStyle": "THUMBNAIL_OVERLAY_BADGE_STYLE_DEFAULT",
+                      "icon": {},
+                      "inlinePlaybackBadgeData": {
+                       "replicateAsTimestamp": true
+                      },
+                      "lottieData": {
+                       "settings": {
+                        "loop": true
+                       },
+                       "url": "https://www.gstatic.com/youtube/img/lottie/audio_indicator/audio_indicator_v2.json"
+                      },
+                      "text": "10:50"
+                     }
+                    }
+                   ]
+                  }
+                 },
+                 {
+                  "thumbnailHoverOverlayToggleActionsViewModel": {
+                   "buttons": [
+                    {
+                     "toggleButtonViewModel": {
+                      "defaultButtonViewModel": {
+                       "buttonViewModel": {
+                        "accessibilityText": "Watch later",
+                        "buttonSize": "BUTTON_VIEW_MODEL_SIZE_COMPACT",
+                        "iconName": "WATCH_LATER",
+                        "state": "BUTTON_VIEW_MODEL_STATE_ACTIVE",
+                        "style": "BUTTON_VIEW_MODEL_STYLE_OVERLAY_DARK",
+                        "type": "BUTTON_VIEW_MODEL_TYPE_TONAL"
+                       }
+                      },
+                      "isToggled": false,
+                      "toggledButtonViewModel": {
+                       "buttonViewModel": {
+                        "accessibilityText": "Added",
+                        "buttonSize": "BUTTON_VIEW_MODEL_SIZE_COMPACT",
+                        "iconName": "CHECK",
+                        "state": "BUTTON_VIEW_MODEL_STATE_ACTIVE",
+                        "style": "BUTTON_VIEW_MODEL_STYLE_OVERLAY_DARK",
+                        "type": "BUTTON_VIEW_MODEL_TYPE_TONAL"
+                       }
+                      }
+                     }
+                    },
+                    {
+                     "toggleButtonViewModel": {
+                      "defaultButtonViewModel": {
+                       "buttonViewModel": {
+                        "accessibilityText": "Add to queue",
+                        "buttonSize": "BUTTON_VIEW_MODEL_SIZE_COMPACT",
+                        "iconName": "ADD_TO_QUEUE_TAIL",
+                        "state": "BUTTON_VIEW_MODEL_STATE_ACTIVE",
+                        "style": "BUTTON_VIEW_MODEL_STYLE_OVERLAY_DARK",
+                        "type": "BUTTON_VIEW_MODEL_TYPE_TONAL"
+                       }
+                      },
+                      "isToggled": false,
+                      "toggledButtonViewModel": {
+                       "buttonViewModel": {
+                        "accessibilityText": "Added",
+                        "buttonSize": "BUTTON_VIEW_MODEL_SIZE_COMPACT",
+                        "iconName": "CHECK",
+                        "state": "BUTTON_VIEW_MODEL_STATE_ACTIVE",
+                        "style": "BUTTON_VIEW_MODEL_STYLE_OVERLAY_DARK",
+                        "type": "BUTTON_VIEW_MODEL_TYPE_TONAL"
+                       }
+                      }
+                     }
+                    }
+                   ]
+                  }
+                 }
+                ]
+               }
+              },
+              "contentType": "LOCKUP_CONTENT_TYPE_VIDEO",
+              "metadata": {
+               "lockupMetadataViewModel": {
+                "metadata": {
+                 "contentMetadataViewModel": {
+                  "delimiter": " • ",
+                  "metadataRows": [
+                   {
+                    "metadataParts": [
+                     {
+                      "text": {
+                       "attachmentRuns": [
+                        {
+                         "alignment": "ALIGNMENT_VERTICAL_CENTER",
+                         "element": {
+                          "properties": {
+                           "layoutProperties": {
+                            "height": {
+                             "unit": "DIMENSION_UNIT_POINT",
+                             "value": 14
+                            },
+                            "margin": {
+                             "left": {
+                              "unit": "DIMENSION_UNIT_POINT",
+                              "value": 4
+                             }
+                            },
+                            "width": {
+                             "unit": "DIMENSION_UNIT_POINT",
+                             "value": 14
+                            }
+                           }
+                          },
+                          "type": {
+                           "imageType": {}
+                          }
+                         },
+                         "length": 0,
+                         "startIndex": 8
+                        }
+                       ],
+                       "commandRuns": [
+                        {
+                         "length": 8,
+                         "startIndex": 0
+                        }
+                       ],
+                       "content": "Arcangel",
+                       "styleRuns": [
+                        {
+                         "length": 8,
+                         "startIndex": 0,
+                         "weightLabel": "FONT_WEIGHT_NORMAL"
+                        },
+                        {
+                         "startIndex": 8,
+                         "styleRunExtensions": {
+                          "styleRunColorMapExtension": {
+                           "colorMap": [
+                            {
+                             "key": "USER_INTERFACE_THEME_LIGHT",
+                             "value": 4284506208
+                            },
+                            {
+                             "key": "USER_INTERFACE_THEME_DARK",
+                             "value": 4289374890
+                            }
+                           ]
+                          }
+                         }
+                        }
+                       ]
+                      }
+                     }
+                    ]
+                   },
+                   {
+                    "metadataParts": [
+                     {
+                      "text": {
+                       "content": "32M views"
+                      }
+                     },
+                     {
+                      "accessibilityLabel": "2 years ago",
+                      "text": {
+                       "content": "2 years ago"
+                      }
+                     }
+                    ]
+                   }
+                  ]
+                 }
+                },
+                "title": {
+                 "content": "Arcángel - FN8 ( Video Lyric )"
+                }
+               }
+              }
+             }
+            },
+            {
+             "lockupViewModel": {
+              "contentId": "8c7KOGxeY3w",
+              "contentImage": {
+               "thumbnailViewModel": {
+                "overlays": [
+                 {
+                  "thumbnailBottomOverlayViewModel": {
+                   "badges": [
+                    {
+                     "thumbnailBadgeViewModel": {
+                      "animatedText": "Now playing",
+                      "animationActivationEntityKey": "Eh8veW91dHViZS9hcHAvd2F0Y2gvcGxheWVyX3N0YXRlIMMCKAE%3D",
+                      "animationActivationEntitySelectorType": "THUMBNAIL_BADGE_ANIMATION_ENTITY_SELECTOR_TYPE_PLAYER_STATE",
+                      "animationActivationTargetId": "8c7KOGxeY3w",
+                      "badgeStyle": "THUMBNAIL_OVERLAY_BADGE_STYLE_DEFAULT",
+                      "icon": {},
+                      "inlinePlaybackBadgeData": {
+                       "replicateAsTimestamp": true
+                      },
+                      "lottieData": {
+                       "settings": {
+                        "loop": true
+                       },
+                       "url": "https://www.gstatic.com/youtube/img/lottie/audio_indicator/audio_indicator_v2.json"
+                      },
+                      "text": "3:55"
+                     }
+                    }
+                   ]
+                  }
+                 },
+                 {
+                  "thumbnailHoverOverlayToggleActionsViewModel": {
+                   "buttons": [
+                    {
+                     "toggleButtonViewModel": {
+                      "defaultButtonViewModel": {
+                       "buttonViewModel": {
+                        "accessibilityText": "Watch later",
+                        "buttonSize": "BUTTON_VIEW_MODEL_SIZE_COMPACT",
+                        "iconName": "WATCH_LATER",
+                        "state": "BUTTON_VIEW_MODEL_STATE_ACTIVE",
+                        "style": "BUTTON_VIEW_MODEL_STYLE_OVERLAY_DARK",
+                        "type": "BUTTON_VIEW_MODEL_TYPE_TONAL"
+                       }
+                      },
+                      "isToggled": false,
+                      "toggledButtonViewModel": {
+                       "buttonViewModel": {
+                        "accessibilityText": "Added",
+                        "buttonSize": "BUTTON_VIEW_MODEL_SIZE_COMPACT",
+                        "iconName": "CHECK",
+                        "state": "BUTTON_VIEW_MODEL_STATE_ACTIVE",
+                        "style": "BUTTON_VIEW_MODEL_STYLE_OVERLAY_DARK",
+                        "type": "BUTTON_VIEW_MODEL_TYPE_TONAL"
+                       }
+                      }
+                     }
+                    },
+                    {
+                     "toggleButtonViewModel": {
+                      "defaultButtonViewModel": {
+                       "buttonViewModel": {
+                        "accessibilityText": "Add to queue",
+                        "buttonSize": "BUTTON_VIEW_MODEL_SIZE_COMPACT",
+                        "iconName": "ADD_TO_QUEUE_TAIL",
+                        "state": "BUTTON_VIEW_MODEL_STATE_ACTIVE",
+                        "style": "BUTTON_VIEW_MODEL_STYLE_OVERLAY_DARK",
+                        "type": "BUTTON_VIEW_MODEL_TYPE_TONAL"
+                       }
+                      },
+                      "isToggled": false,
+                      "toggledButtonViewModel": {
+                       "buttonViewModel": {
+                        "accessibilityText": "Added",
+                        "buttonSize": "BUTTON_VIEW_MODEL_SIZE_COMPACT",
+                        "iconName": "CHECK",
+                        "state": "BUTTON_VIEW_MODEL_STATE_ACTIVE",
+                        "style": "BUTTON_VIEW_MODEL_STYLE_OVERLAY_DARK",
+                        "type": "BUTTON_VIEW_MODEL_TYPE_TONAL"
+                       }
+                      }
+                     }
+                    }
+                   ]
+                  }
+                 }
+                ]
+               }
+              },
+              "contentType": "LOCKUP_CONTENT_TYPE_VIDEO",
+              "metadata": {
+               "lockupMetadataViewModel": {
+                "metadata": {
+                 "contentMetadataViewModel": {
+                  "delimiter": " • ",
+                  "metadataRows": [
+                   {
+                    "metadataParts": [
+                     {
+                      "text": {
+                       "attachmentRuns": [
+                        {
+                         "alignment": "ALIGNMENT_VERTICAL_CENTER",
+                         "element": {
+                          "properties": {
+                           "layoutProperties": {
+                            "height": {
+                             "unit": "DIMENSION_UNIT_POINT",
+                             "value": 14
+                            },
+                            "margin": {
+                             "left": {
+                              "unit": "DIMENSION_UNIT_POINT",
+                              "value": 4
+                             }
+                            },
+                            "width": {
+                             "unit": "DIMENSION_UNIT_POINT",
+                             "value": 14
+                            }
+                           }
+                          },
+                          "type": {
+                           "imageType": {}
+                          }
+                         },
+                         "length": 0,
+                         "startIndex": 7
+                        }
+                       ],
+                       "commandRuns": [
+                        {
+                         "length": 7,
+                         "startIndex": 0
+                        }
+                       ],
+                       "content": "Becky G",
+                       "styleRuns": [
+                        {
+                         "length": 7,
+                         "startIndex": 0,
+                         "weightLabel": "FONT_WEIGHT_NORMAL"
+                        },
+                        {
+                         "startIndex": 7,
+                         "styleRunExtensions": {
+                          "styleRunColorMapExtension": {
+                           "colorMap": [
+                            {
+                             "key": "USER_INTERFACE_THEME_LIGHT",
+                             "value": 4284506208
+                            },
+                            {
+                             "key": "USER_INTERFACE_THEME_DARK",
+                             "value": 4289374890
+                            }
+                           ]
+                          }
+                         }
+                        }
+                       ]
+                      }
+                     }
+                    ]
+                   },
+                   {
+                    "metadataParts": [
+                     {
+                      "text": {
+                       "content": "795M views"
+                      }
+                     },
+                     {
+                      "accessibilityLabel": "2 years ago",
+                      "text": {
+                       "content": "2 years ago"
+                      }
+                     }
+                    ]
+                   }
+                  ]
+                 }
+                },
+                "title": {
+                 "content": "Becky G - POR EL CONTRARIO (Performance Video) ft. Ángela Aguilar, Leonardo Aguilar"
+                }
+               }
+              }
+             }
+            },
+            {
+             "continuationItemViewModel": {
+              "continuationCommand": {
+               "innertubeCommand": {
+                "continuationCommand": {
+                 "request": "CONTINUATION_REQUEST_TYPE_BROWSE",
+                 "token": "4qmFsgKBARIkVkxQTEZncXVMbkw1OWFsQ2xfMlRRdk9pRDVWZ20xaENhR1NJGjRDQUY2SGxCVU9rTkhVV2xGUlZrMVVXdGFRazFVWXpOT1JFazFUWHBSZVU5RVdRJTNEJTNEmgIiUExGZ3F1TG5MNTlhbENsXzJUUXZPaUQ1VmdtMWhDYUdTSQ%3D%3D"
+                }
+               }
+              },
+              "trigger": "CONTINUATION_TRIGGER_ON_ITEM_SHOWN"
+             }
+            }
+           ],
+           "targetId": "PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI"
+          }
+         },
+         {
+          "continuationItemViewModel": {
+           "continuationCommand": {
+            "innertubeCommand": {
+             "continuationCommand": {
+              "request": "CONTINUATION_REQUEST_TYPE_BROWSE",
+              "token": "4qmFsgJbEiRWTFBMRmdxdUxuTDU5YWxDbF8yVFF2T2lENVZnbTFoQ2FHU0kaDGtnRURDT01JNEFzQpoCJFZMUExGZ3F1TG5MNTlhbENsXzJUUXZPaUQ1VmdtMWhDYUdTSQ%3D%3D"
+             }
+            }
+           },
+           "trigger": "CONTINUATION_TRIGGER_ON_ITEM_SHOWN"
+          }
+         }
+        ],
+        "sectionListLayoutConfiguration": {
+         "layoutConfiguration": {
+          "responsiveContainerConfiguration": {
+           "responsiveMap": [
+            {
+             "columnAdder": 0,
+             "columnMultiplier": 1,
+             "containerSize": "CONTAINER_SIZE_NARROW",
+             "containerType": "CONTAINER_TYPE_VERTICAL_LIST",
+             "maxColumnCount": 1,
+             "maxWidth": 599,
+             "minColumnCount": 1,
+             "minColumnSize": 310,
+             "spacingConfiguration": {
+              "columnGap": 12,
+              "containerMarginBottom": 12,
+              "containerMarginEnd": 12,
+              "containerMarginStart": 12,
+              "containerMarginTop": 12,
+              "rowGap": 12
+             }
+            },
+            {
+             "columnAdder": 0,
+             "columnMultiplier": 1,
+             "containerSize": "CONTAINER_SIZE_MEDIUM",
+             "containerType": "CONTAINER_TYPE_VERTICAL_LIST",
+             "maxColumnCount": 1,
+             "maxWidth": 1023,
+             "minColumnCount": 1,
+             "minColumnSize": 310,
+             "spacingConfiguration": {
+              "columnGap": 12,
+              "containerMarginBottom": 16,
+              "containerMarginEnd": 16,
+              "containerMarginStart": 16,
+              "containerMarginTop": 16,
+              "rowGap": 12
+             }
+            },
+            {
+             "columnAdder": 0,
+             "columnMultiplier": 1,
+             "containerSize": "CONTAINER_SIZE_WIDE",
+             "containerType": "CONTAINER_TYPE_VERTICAL_LIST",
+             "maxColumnCount": 1,
+             "maxWidth": 2047,
+             "minColumnCount": 1,
+             "minColumnSize": 310,
+             "spacingConfiguration": {
+              "columnGap": 12,
+              "containerMarginBottom": 16,
+              "containerMarginEnd": 16,
+              "containerMarginStart": 16,
+              "containerMarginTop": 16,
+              "rowGap": 12
+             }
+            }
+           ],
+           "responsiveSize": "RESPONSIVE_SIZE_COMPACT"
+          }
+         }
+        },
+        "targetId": "VLPLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI",
+        "webComponentHint": {
+         "componentVersion": "WEB_COMPONENT_VERSION_SHARED"
+        }
+       }
+      },
+      "selected": true,
+      "tabIdentifier": "PL"
+     }
+    }
+   ]
+  }
+ },
+ "header": {
+  "pageHeaderRenderer": {
+   "content": {
+    "pageHeaderViewModel": {
+     "enableFlexibleActionsButtonsWrapper": false,
+     "hasTopbarAnimation": true,
+     "heroImage": {
+      "contentPreviewImageViewModel": {
+       "layoutMode": "CONTENT_PREVIEW_IMAGE_LAYOUT_MODE_FULL_WIDTH",
+       "overlays": [
+        {
+         "thumbnailHoverOverlayViewModel": {
+          "icon": {},
+          "style": "THUMBNAIL_HOVER_OVERLAY_STYLE_COVER",
+          "text": {
+           "content": "Play all",
+           "styleRuns": [
+            {
+             "length": 8,
+             "startIndex": 0
+            }
+           ]
+          }
+         }
+        }
+       ],
+       "style": "CONTENT_PREVIEW_IMAGE_STYLE_HORIZONTAL_RECTANGLE_16_BY_9"
+      }
+     },
+     "metadata": {
+      "contentMetadataViewModel": {
+       "delimiter": "•",
+       "metadataRows": [
+        {
+         "metadataParts": [
+          {
+           "avatarStack": {
+            "avatarStackViewModel": {
+             "avatars": [
+              {
+               "avatarViewModel": {
+                "avatarImageSize": "AVATAR_SIZE_XS"
+               }
+              }
+             ],
+             "text": {
+              "commandRuns": [
+               {
+                "length": 8,
+                "startIndex": 0
+               }
+              ],
+              "content": "by Music",
+              "styleRuns": [
+               {
+                "fontColor": 4294967295,
+                "length": 8,
+                "startIndex": 0,
+                "weightLabel": "FONT_WEIGHT_NORMAL"
+               }
+              ]
+             }
+            }
+           }
+          }
+         ]
+        },
+        {
+         "metadataParts": [
+          {
+           "text": {
+            "content": "Playlist"
+           }
+          },
+          {
+           "text": {
+            "content": "182 videos"
+           }
+          },
+          {
+           "text": {
+            "content": "1,045,675,898 views"
+           }
+          }
+         ]
+        }
+       ]
+      }
+     },
+     "title": {
+      "dynamicTextViewModel": {
+       "text": {
+        "content": "Popular Music Videos"
+       }
+      }
+     }
+    }
+   },
+   "enableSidebarView": true,
+   "pageTitle": "Popular Music Videos"
+  }
+ },
+ "metadata": {
+  "playlistMetadataRenderer": {
+   "androidAppindexingLink": "android-app://com.google.android.youtube/http/www.youtube.com/playlist?list=PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI",
+   "iosAppindexingLink": "ios-app://544007664/vnd.youtube/www.youtube.com/playlist?list=PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI",
+   "title": "Popular Music Videos"
+  }
+ }
+}

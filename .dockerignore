@@ -1,0 +1,11 @@
+target/
+records/
+newgen_rgtest/
+.git/
+.claude/
+*.toml.bak
+rezaletlink.toml
+*.env
+*.log
+*.jsonl
+.cargo/config.toml

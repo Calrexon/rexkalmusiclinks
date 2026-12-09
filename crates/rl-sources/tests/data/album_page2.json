@@ -1,0 +1,11 @@
+{
+  "href": "https://api.spotify.com/v1/albums/6eUW0wxWtzkFdaEFsTJto6/tracks?offset=2&limit=2",
+  "items": [
+    {"artists": [{"id": "0gxyHStUsqpMadRV0Di1Qt", "name": "Rick Astley"}], "duration_ms": 195000, "id": "7xQAfvXzm3AkraOtGPWIZg", "is_local": false, "name": "Together Forever", "track_number": 3, "type": "track"}
+  ],
+  "limit": 2,
+  "next": null,
+  "offset": 2,
+  "previous": "https://api.spotify.com/v1/albums/6eUW0wxWtzkFdaEFsTJto6/tracks?offset=0&limit=2",
+  "total": 3
+}

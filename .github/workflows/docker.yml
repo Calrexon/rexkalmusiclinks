@@ -1,0 +1,120 @@
+name: docker
+
+# Publishes ghcr.io/rezaletdev/rezaletlink (linux/amd64 + linux/arm64) from a GitHub release's
+# Linux binaries. Runs after the release jobs in ci.yml for every v* tag; can also be run by
+# hand for an existing release (Actions tab → docker → Run workflow, e.g. tag v1.0.1).
+#
+# Tags: the exact version (1.0.1) always; 1.0, 1 and latest only for the newest release, so
+# publishing an older release by hand does not move them back.
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag, like v1.0.1
+        type: string
+        required: true
+
+jobs:
+  image:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/rezaletdev/rezaletlink
+      TAG: ${{ inputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      # The default branch, not the tag: older tags have no Dockerfile.release.
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+
+      - name: binaries from the release
+        run: |
+          set -euo pipefail
+          for pair in amd64:x86_64-unknown-linux-gnu arm64:aarch64-unknown-linux-gnu; do
+            arch="${pair%%:*}"; target="${pair#*:}"
+            name="rezaletlink-${TAG}-${target}"
+            gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$name.tar.gz"
+            tar xzf "$name.tar.gz"
+            mkdir -p "bin/$arch"
+            mv "$name/rezaletlink" "bin/$arch/rezaletlink"
+            # The license files that came with the binary (older archives lack the third one).
+            mkdir -p "bin/$arch/doc"
+            for f in LICENSE NOTICE THIRD_PARTY_LICENSES; do
+              if [ -f "$name/$f" ]; then cp "$name/$f" "bin/$arch/doc/"; fi
+            done
+          done
+          file bin/*/rezaletlink
+
+      - name: is this the newest release
+        id: latest
+        run: |
+          newest="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName -q .tagName)"
+          echo "value=$([ "$newest" = "$TAG" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/metadata-action@v5
+        id: meta
+        with:
+          images: ${{ env.IMAGE }}
+          flavor: latest=false
+          tags: |
+            type=semver,pattern={{version}},value=${{ inputs.tag }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ inputs.tag }},enable=${{ steps.latest.outputs.value }}
+            type=semver,pattern={{major}},value=${{ inputs.tag }},enable=${{ steps.latest.outputs.value }}
+            type=raw,value=latest,enable=${{ steps.latest.outputs.value }}
+          labels: |
+            org.opencontainers.image.title=RezaletLink
+            org.opencontainers.image.description=Lavalink v4 compatible audio server for Discord bots, written in Rust
+            org.opencontainers.image.licenses=AGPL-3.0-only
+            org.opencontainers.image.version=${{ inputs.tag }}
+
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      # First the amd64 image alone, loaded locally: it must start and answer before anything
+      # is pushed. (/version: older releases have no /health.)
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.release
+          platforms: linux/amd64
+          load: true
+          tags: rezaletlink:smoke
+      - name: smoke test
+        run: |
+          set -euo pipefail
+          mkdir -p cfg
+          printf 'listen = "0.0.0.0:2334"\npassword = "smoke-test"\n' > cfg/rezaletlink.toml
+          chmod -R a+rX cfg
+          docker run -d --name smoke -p 2334:2334 -v "$PWD/cfg:/config" rezaletlink:smoke
+          for i in $(seq 1 30); do
+            if curl -fsS -H "Authorization: smoke-test" http://127.0.0.1:2334/version; then
+              echo; docker rm -f smoke > /dev/null; exit 0
+            fi
+            sleep 1
+          done
+          docker logs smoke
+          exit 1
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.release
+          platforms: linux/amd64,linux/arm64
+          push: true
+          provenance: false
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}

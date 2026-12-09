@@ -1,0 +1,10 @@
+{
+  "external_urls": {"spotify": "https://open.spotify.com/artist/0gxyHStUsqpMadRV0Di1Qt"},
+  "followers": {"href": null, "total": 1},
+  "genres": [],
+  "id": "0gxyHStUsqpMadRV0Di1Qt",
+  "images": [{"url": "https://i.scdn.co/image/sanatci640", "height": 640, "width": 640}, {"url": "https://i.scdn.co/image/sanatci160", "height": 160, "width": 160}],
+  "name": "Rick Astley",
+  "popularity": 70,
+  "type": "artist"
+}

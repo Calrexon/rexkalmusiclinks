@@ -1,0 +1,50 @@
+[package]
+name = "rl-api"
+description = "Lavalink v4 API, sessions, events and stats."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+rl-player = { path = "../rl-player" }
+rl-media = { path = "../rl-media" }
+rl-youtube = { path = "../rl-youtube" }
+rl-sources = { path = "../rl-sources" }
+tokio.workspace = true
+tokio-tungstenite.workspace = true
+futures-util.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
+http-body-util.workspace = true
+bytes.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+anyhow.workspace = true
+rand_core.workspace = true
+
+# stats.cpu / stats.memory (Windows system calls; version same as in Cargo.lock).
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_System_ProcessStatus",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+] }
+
+# Open-file limit (Unix) and stats.cpu / stats.memory on macOS (version as in Cargo.lock).
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+tokio-tungstenite.workspace = true
+futures-util.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
+http-body-util.workspace = true
+bytes.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

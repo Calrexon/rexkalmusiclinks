@@ -1,0 +1,11 @@
+{
+  "href": "https://api.spotify.com/v1/playlists/3cEYpjA9oz9GiPac4AsH4n/tracks?offset=4&limit=4",
+  "items": [
+    {"added_at": "2026-01-01T00:00:00Z", "is_local": false, "track": {"album": {"images": []}, "artists": [{"name": "Rick Astley"}], "duration_ms": 213573, "external_ids": {"isrc": "GBARL9300135"}, "id": "4PTG3Z6ehGkBFwjybzWkR8", "is_local": false, "name": "Never Gonna Give You Up", "type": "track"}}
+  ],
+  "limit": 4,
+  "next": null,
+  "offset": 4,
+  "previous": null,
+  "total": 5
+}

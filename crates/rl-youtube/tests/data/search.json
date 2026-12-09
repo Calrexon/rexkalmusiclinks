@@ -1,0 +1,551 @@
+{
+ "contents": {
+  "twoColumnSearchResultsRenderer": {
+   "primaryContents": {
+    "sectionListRenderer": {
+     "contents": [
+      {
+       "itemSectionRenderer": {
+        "contents": [
+         {
+          "videoRenderer": {
+           "lengthText": {
+            "simpleText": "3:12"
+           },
+           "longBylineText": {
+            "runs": [
+             {
+              "text": "Tarkan"
+             }
+            ]
+           },
+           "ownerText": {
+            "runs": [
+             {
+              "text": "Tarkan"
+             }
+            ]
+           },
+           "publishedTimeText": {
+            "simpleText": "14 years ago"
+           },
+           "shortBylineText": {
+            "runs": [
+             {
+              "text": "Tarkan"
+             }
+            ]
+           },
+           "shortViewCountText": {
+            "simpleText": "108M views"
+           },
+           "title": {
+            "runs": [
+             {
+              "text": "TARKAN - Şımarık (Official Music Video)"
+             }
+            ]
+           },
+           "videoId": "cpp69ghR1IM",
+           "viewCountText": {
+            "simpleText": "108,203,094 views"
+           }
+          }
+         },
+         {
+          "videoRenderer": {
+           "lengthText": {
+            "simpleText": "3:11"
+           },
+           "longBylineText": {
+            "runs": [
+             {
+              "text": "seven7lyrics"
+             }
+            ]
+           },
+           "ownerText": {
+            "runs": [
+             {
+              "text": "seven7lyrics"
+             }
+            ]
+           },
+           "publishedTimeText": {
+            "simpleText": "3 years ago"
+           },
+           "shortBylineText": {
+            "runs": [
+             {
+              "text": "seven7lyrics"
+             }
+            ]
+           },
+           "shortViewCountText": {
+            "simpleText": "9.9M views"
+           },
+           "title": {
+            "runs": [
+             {
+              "text": "TARKAN - ŞIMARIK (MUAH) - lyrics/sözleri"
+             }
+            ]
+           },
+           "videoId": "SSMoILdzGDg",
+           "viewCountText": {
+            "simpleText": "9,958,829 views"
+           }
+          }
+         },
+         {
+          "videoRenderer": {
+           "lengthText": {
+            "simpleText": "3:11"
+           },
+           "longBylineText": {
+            "runs": [
+             {
+              "text": "TiredOfYou"
+             }
+            ]
+           },
+           "ownerText": {
+            "runs": [
+             {
+              "text": "TiredOfYou"
+             }
+            ]
+           },
+           "publishedTimeText": {
+            "simpleText": "15 years ago"
+           },
+           "shortBylineText": {
+            "runs": [
+             {
+              "text": "TiredOfYou"
+             }
+            ]
+           },
+           "shortViewCountText": {
+            "simpleText": "4.2M views"
+           },
+           "title": {
+            "runs": [
+             {
+              "text": "Tarkan - Şımarık (Kiss Kiss) (HQ / HD)"
+             }
+            ]
+           },
+           "videoId": "c9r1Vfb51X8",
+           "viewCountText": {
+            "simpleText": "4,270,506 views"
+           }
+          }
+         }
+        ]
+       }
+      }
+     ],
+     "hideBottomSeparator": true,
+     "subMenu": {
+      "searchSubMenuRenderer": {}
+     },
+     "targetId": "search-feed"
+    }
+   }
+  }
+ },
+ "estimatedResults": "442696",
+ "header": {
+  "searchHeaderRenderer": {
+   "chipBar": {
+    "chipCloudRenderer": {
+     "chips": [
+      {
+       "chipCloudChipRenderer": {
+        "isSelected": true,
+        "location": "CHIP_LOCATION_SEARCH_RESULTS",
+        "style": {
+         "styleType": "STYLE_HOME_FILTER"
+        },
+        "text": {
+         "simpleText": "All"
+        }
+       }
+      },
+      {
+       "chipCloudChipRenderer": {
+        "isSelected": false,
+        "location": "CHIP_LOCATION_SEARCH_RESULTS",
+        "style": {
+         "styleType": "STYLE_HOME_FILTER"
+        },
+        "text": {
+         "simpleText": "Shorts"
+        }
+       }
+      },
+      {
+       "chipCloudChipRenderer": {
+        "isSelected": false,
+        "location": "CHIP_LOCATION_SEARCH_RESULTS",
+        "style": {
+         "styleType": "STYLE_HOME_FILTER"
+        },
+        "text": {
+         "simpleText": "Unwatched"
+        }
+       }
+      },
+      {
+       "chipCloudChipRenderer": {
+        "isSelected": false,
+        "location": "CHIP_LOCATION_SEARCH_RESULTS",
+        "style": {
+         "styleType": "STYLE_HOME_FILTER"
+        },
+        "text": {
+         "simpleText": "Videos"
+        }
+       }
+      },
+      {
+       "chipCloudChipRenderer": {
+        "isSelected": false,
+        "location": "CHIP_LOCATION_SEARCH_RESULTS",
+        "style": {
+         "styleType": "STYLE_HOME_FILTER"
+        },
+        "text": {
+         "simpleText": "Recently uploaded"
+        }
+       }
+      },
+      {
+       "chipCloudChipRenderer": {
+        "isSelected": false,
+        "location": "CHIP_LOCATION_SEARCH_RESULTS",
+        "style": {
+         "styleType": "STYLE_HOME_FILTER"
+        },
+        "text": {
+         "simpleText": "Live"
+        }
+       }
+      }
+     ],
+     "nextButton": {
+      "buttonRenderer": {
+       "icon": {
+        "iconType": "CHEVRON_RIGHT"
+       },
+       "isDisabled": false,
+       "size": "SIZE_DEFAULT",
+       "style": "STYLE_DEFAULT"
+      }
+     },
+     "previousButton": {
+      "buttonRenderer": {
+       "icon": {
+        "iconType": "CHEVRON_LEFT"
+       },
+       "isDisabled": false,
+       "size": "SIZE_DEFAULT",
+       "style": "STYLE_DEFAULT"
+      }
+     }
+    }
+   },
+   "searchFilterButton": {
+    "buttonRenderer": {
+     "accessibilityData": {
+      "accessibilityData": {
+       "label": "Search filters"
+      }
+     },
+     "command": {
+      "openPopupAction": {
+       "popup": {
+        "searchFilterOptionsDialogRenderer": {
+         "groups": [
+          {
+           "searchFilterGroupRenderer": {
+            "filters": [
+             {
+              "searchFilterRenderer": {
+               "label": {
+                "simpleText": "Videos"
+               },
+               "status": "FILTER_STATUS_SELECTED",
+               "tooltip": "Remove Videos filter"
+              }
+             },
+             {
+              "searchFilterRenderer": {
+               "label": {
+                "simpleText": "Shorts"
+               },
+               "tooltip": "Search for Shorts"
+              }
+             },
+             {
+              "searchFilterRenderer": {
+               "label": {
+                "simpleText": "Channels"
+               },
+               "tooltip": "Search for Channels"
+              }
+             },
+             {
+              "searchFilterRenderer": {
+               "label": {
+                "simpleText": "Playlists"
+               },
+               "tooltip": "Search for Playlists"
+              }
+             },
+             {
+              "searchFilterRenderer": {
+               "label": {
+                "simpleText": "Movies"
+               },
+               "tooltip": "Search for Movies"
+              }
+             }
+            ],
+            "title": {
+             "simpleText": "Type"
+            }
+           }
+          },
+          {
+           "searchFilterGroupRenderer": {
+            "filters": [
+             {
+              "searchFilterRenderer": {
+               "label": {
+                "simpleText": "Under 3 minutes"
+               },
+               "tooltip": "Search for Under 3 minutes"
+              }
+             },
+             {
+              "searchFilterRenderer": {
+               "label": {
+                "simpleText": "3 - 20 minutes"
+               },
+               "tooltip": "Search for 3 - 20 minutes"
+              }
+             },
+             {
+              "searchFilterRenderer": {
+               "label": {
+                "simpleText": "Over 20 minutes"
+               },
+               "tooltip": "Search for Over 20 minutes"
+              }
+             }
+            ],
+            "title": {
+             "simpleText": "Duration"
+            }
+           }
+          },
+          {
+           "searchFilterGroupRenderer": {
+            "filters": [
+             {
+              "searchFilterRenderer": {
+               "label": {
+                "simpleText": "Today"
+               },
+               "tooltip": "Search for Today"
+              }
+             },
+             {
+              "searchFilterRenderer": {
+               "label": {
+                "simpleText": "This week"
+               },
+               "tooltip": "Search for This week"
+              }
+             },
+             {
+              "searchFilterRenderer": {
+               "label": {
+                "simpleText": "This month"
+               },
+               "tooltip": "Search for This month"
+              }
+             },
+             {
+              "searchFilterRenderer": {
+               "label": {
+                "simpleText": "This year"
+               },
+               "tooltip": "Search for This year"
+              }
+             }
+            ],
+            "title": {
+             "simpleText": "Upload date"
+            }
+           }
+          },
+          {
+           "searchFilterGroupRenderer": {
+            "filters": [
+             {
+              "searchFilterRenderer": {
+               "label": {
+                "simpleText": "Live"
+               },
+               "tooltip": "Search for Live"
+              }
+             },
+             {
+              "searchFilterRenderer": {
+               "label": {
+                "simpleText": "4K"
+               },
+               "tooltip": "Search for 4K"
+              }
+             },
+             {
+              "searchFilterRenderer": {
+               "label": {
+                "simpleText": "HD"
+               },
+               "tooltip": "Search for HD"
+              }
+             },
+             {
+              "searchFilterRenderer": {
+               "label": {
+                "simpleText": "Subtitles/CC"
+               },
+               "tooltip": "Search for Subtitles/CC"
+              }
+             },
+             {
+              "searchFilterRenderer": {
+               "label": {
+                "simpleText": "Creative Commons"
+               },
+               "tooltip": "Search for Creative Commons"
+              }
+             },
+             {
+              "searchFilterRenderer": {
+               "label": {
+                "simpleText": "360°"
+               },
+               "tooltip": "Search for 360°"
+              }
+             },
+             {
+              "searchFilterRenderer": {
+               "label": {
+                "simpleText": "VR180"
+               },
+               "tooltip": "Search for VR180"
+              }
+             },
+             {
+              "searchFilterRenderer": {
+               "label": {
+                "simpleText": "3D"
+               },
+               "tooltip": "Search for 3D"
+              }
+             },
+             {
+              "searchFilterRenderer": {
+               "label": {
+                "simpleText": "HDR"
+               },
+               "tooltip": "Search for HDR"
+              }
+             },
+             {
+              "searchFilterRenderer": {
+               "label": {
+                "simpleText": "Location"
+               },
+               "tooltip": "Search for Location"
+              }
+             },
+             {
+              "searchFilterRenderer": {
+               "label": {
+                "simpleText": "Purchased"
+               },
+               "tooltip": "Search for Purchased"
+              }
+             }
+            ],
+            "title": {
+             "simpleText": "Features"
+            }
+           }
+          },
+          {
+           "searchFilterGroupRenderer": {
+            "filters": [
+             {
+              "searchFilterRenderer": {
+               "label": {
+                "simpleText": "Relevance"
+               },
+               "status": "FILTER_STATUS_SELECTED",
+               "tooltip": "Prioritize by relevance"
+              }
+             },
+             {
+              "searchFilterRenderer": {
+               "label": {
+                "simpleText": "Popularity"
+               },
+               "tooltip": "Prioritize by popularity"
+              }
+             }
+            ],
+            "title": {
+             "simpleText": "Prioritize"
+            }
+           }
+          }
+         ],
+         "title": {
+          "runs": [
+           {
+            "text": "Search filters"
+           }
+          ]
+         }
+        }
+       },
+       "popupType": "DIALOG"
+      }
+     },
+     "icon": {
+      "iconType": "TUNE"
+     },
+     "iconPosition": "BUTTON_ICON_POSITION_TYPE_RIGHT_OF_TEXT",
+     "isDisabled": false,
+     "size": "SIZE_DEFAULT",
+     "style": "STYLE_TEXT",
+     "text": {
+      "runs": [
+       {
+        "text": "Filters"
+       }
+      ]
+     },
+     "tooltip": "Search filters"
+    }
+   }
+  }
+ },
+ "targetId": "search-page"
+}

@@ -1,0 +1,25 @@
+[package]
+name = "rl-dave"
+description = "DAVE: MLS subset, key ratchet, frame encryption and transitions."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+p256.workspace = true
+hkdf.workspace = true
+hmac.workspace = true
+sha2.workspace = true
+aes-gcm.workspace = true
+rand_core.workspace = true
+serde_json.workspace = true
+
+# Tests only, as the interop counterpart (decision 05.11.2026). Not part of the program.
+[dev-dependencies]
+davey = "=0.2.0"
+serde_json.workspace = true
+
+[lints]
+workspace = true

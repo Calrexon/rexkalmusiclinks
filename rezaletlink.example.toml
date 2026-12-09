@@ -1,0 +1,57 @@
+# RezaletLink configuration. Copy to rezaletlink.toml and run: ./rezaletlink rezaletlink.toml
+# Every key: https://rezaletlink.com/docs/configuration/
+
+# Address and password: the same as your Lavalink node, so the bot needs no change.
+listen = "127.0.0.1:2333"
+password = "youshallnotpass"
+
+# Spotify (optional): with a client id/secret or a token url, spsearch: and open.spotify.com
+# links work. Client id/secret need a Premium account on the app owner since 2026; a token url
+# beats them. spotify_web opens links without any account (public embed pages); search still
+# needs a token.
+# Create an app at https://developer.spotify.com/dashboard to get the credentials.
+# spotify_client_id = ""
+# spotify_client_secret = ""
+# spotify_token_url = "https://your-token-service/api/token"
+# spotify_web = false
+# spotify_market = "US"
+
+# More sources (optional, off by default). Like Lavalink, they are read the way the sites' own
+# web players do, not through an official API.
+# deezer = true          # dzsearch: and deezer.com links (played through YouTube, like Spotify)
+# soundcloud = true      # scsearch:, track and set links
+# bandcamp = true        # <artist>.bandcamp.com track and album links
+# twitch = true          # live twitch.tv channels
+# lyrics = true          # lyrics from lrclib.net (the LavaLyrics endpoints and events)
+# sponsorblock = true    # skip SponsorBlock segments of YouTube videos (per player categories)
+# http = true            # other http(s) links: audio files (MP3, AAC, Ogg, FLAC, WAV…), internet
+#                        # radio and HLS playlists (public addresses only)
+
+# Source plugins (*.wasm), only in the rezaletlink-plugins-* build:
+# https://rezaletlink.com/docs/plugins/
+# plugins_dir = "plugins"
+# plugin.radiosearch.limit = "10"   # a setting for one plugin: plugin.<name>.<key>
+
+# Lavalink's `local` source: play files from this folder by their absolute path (off by default).
+# local_dir = "C:/music"
+
+# Turn loud YouTube tracks down to YouTube's reference level (re-encodes them: more CPU).
+# loudness_normalization = false
+
+# Players keep playing across a restart (the bot must resume its session: Lavalink's `resuming`).
+# Their state is written here every 5 seconds and on shutdown. The file holds voice tokens: keep it private.
+# state_file = "rezaletlink-state.json"
+
+# Log a warning when a newer RezaletLink is released (asks rezaletlink.com at startup and once a day).
+# update_check = true
+
+# Outgoing connections (optional, pick at most one): https://rezaletlink.com/docs/configuration/#outgoing-connections
+# Send source requests (YouTube, Spotify, audio downloads…) through a proxy. Discord voice and
+# local addresses go directly.
+# proxy = "socks5://user:pass@127.0.0.1:1080"   # or http://… / socks5h://… (the proxy resolves names)
+# Or send YouTube requests from addresses of an IP block routed to this server (like Lavalink's
+# route planner; Linux):
+# ip_block = "2001:db8:1234::/48"
+# ip_strategy = "rotate_on_ban"   # rotate_on_ban | load_balance | nano_switch | rotating_nano_switch
+# ip_excluded = "2001:db8:1234::1"   # addresses of the block never used (comma-separated)
+# ip_retry_limit = 3                 # resends of a request that got 429 (0: none)

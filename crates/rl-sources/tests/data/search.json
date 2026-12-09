@@ -1,0 +1,32 @@
+{
+  "tracks": {
+    "href": "https://api.spotify.com/v1/search?query=tarkan&type=track&offset=0&limit=10",
+    "items": [
+      {
+        "album": {"id": "3D9mIu9lC0zxGzHzQhZm3o", "name": "Ölürüm Sana", "images": [{"url": "https://i.scdn.co/image/olurum640", "height": 640, "width": 640}], "type": "album"},
+        "artists": [{"id": "6JCGU9eH9hZp5O9b3Q4Y2G", "name": "Tarkan", "type": "artist"}],
+        "duration_ms": 228000,
+        "external_ids": {"isrc": "trA019700001"},
+        "id": "1lCRw5FEZ1gPDNPzy1K4zW",
+        "is_local": false,
+        "name": "Şımarık",
+        "type": "track"
+      },
+      {
+        "album": {"id": "0aBcDeFgHiJkLmNoPqRsTu", "name": "Düet", "images": [], "type": "album"},
+        "artists": [{"id": "6JCGU9eH9hZp5O9b3Q4Y2G", "name": "Tarkan", "type": "artist"}, {"id": "1ZyXwVuTsRqPoNmLkJiHgF", "name": "Sezen Aksu", "type": "artist"}],
+        "duration_ms": 251000,
+        "external_ids": {},
+        "id": "2mDSx6GFa2hQEOQz2L5A0X",
+        "is_local": false,
+        "name": "Düet Şarkısı",
+        "type": "track"
+      }
+    ],
+    "limit": 10,
+    "next": null,
+    "offset": 0,
+    "previous": null,
+    "total": 2
+  }
+}

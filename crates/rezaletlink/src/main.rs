@@ -1,0 +1,328 @@
+//! RezaletLink main program: Lavalink v4 API (`rl-api`) + audio engine (`rl-player`) +
+//! YouTube (`rl-youtube`).
+//!
+//! Usage: `rezaletlink.exe [config file]` (default: `rezaletlink.toml` in the working
+//! directory); `rezaletlink --version` prints the version; `rezaletlink check [config file]`
+//! validates the config file; `rezaletlink doctor [config file]` also checks the port, YouTube,
+//! the switched-on sources, outbound UDP, the clock and the version ([`doctor`]). The config
+//! file format and every key are in [`config`].
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use anyhow::bail;
+use tracing::{info, warn};
+use tracing_subscriber::EnvFilter;
+
+mod config;
+mod doctor;
+mod hosted;
+mod plugins;
+mod update;
+
+use config::{Settings, SolverChoice, install_outbound, read_settings, unknown_keys};
+
+/// The YouTube client with the configured signature solver, and the solver's name.
+pub(crate) fn build_youtube(
+    a: &Settings,
+    http: &rl_youtube::http::Http,
+) -> (rl_youtube::youtube::YouTube, &'static str) {
+    // YouTube's own servers keep idle connections longer than others; yt-cipher is someone's
+    // own server and keeps the shared client.
+    let youtube_http = rl_youtube::http::Http::youtube().unwrap_or_else(|_| http.clone());
+    let cipher = match &a.cipher_env {
+        Some(env) => match rl_youtube::cipher::Cipher::read_key(env) {
+            Ok(key) => Some(rl_youtube::cipher::Cipher::new(
+                http.clone(),
+                a.cipher_url.clone(),
+                key,
+            )),
+            Err(e) => {
+                warn!("yt-cipher will not be used: {e}");
+                None
+            }
+        },
+        None => None,
+    };
+    let signer = match a.signature_solver {
+        SolverChoice::YtCipher => {
+            if cipher.is_none() {
+                warn!(
+                    "signature_solver = \"yt-cipher\" but cipher_env is missing/unreadable: \
+                     ciphered URLs cannot be resolved"
+                );
+            }
+            cipher.map(rl_youtube::signature::Signer::Remote)
+        }
+        SolverChoice::Local => Some(rl_youtube::signature::Signer::Local {
+            local: rl_youtube::signature::LocalSolver::new(
+                youtube_http.clone(),
+                a.player_script_cache.clone(),
+            ),
+            fallback: cipher,
+        }),
+    };
+    let solver_name = signer.as_ref().map(|s| s.name()).unwrap_or("none");
+    (
+        rl_youtube::youtube::YouTube::with_signer(youtube_http, signer),
+        solver_name,
+    )
+}
+
+const USAGE: &str = "Usage: rezaletlink [config file]          start (default: rezaletlink.toml)
+       rezaletlink check [config file]    validate the config file
+       rezaletlink doctor [config file]   check the config, port, sources, network and version
+       rezaletlink --version
+Docs: https://rezaletlink.com/docs/";
+
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
+    match std::env::args().nth(1).as_deref() {
+        Some("--version" | "-V") => {
+            println!("rezaletlink {}", env!("CARGO_PKG_VERSION"));
+            return Ok(());
+        }
+        Some("--help" | "-h") => {
+            println!("{USAGE}");
+            return Ok(());
+        }
+        Some(command @ ("check" | "doctor")) => {
+            let path = std::env::args()
+                .nth(2)
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from("rezaletlink.toml"));
+            let ok = if command == "check" {
+                doctor::check(&path)
+            } else {
+                doctor::doctor(&path).await
+            };
+            std::process::exit(if ok { 0 } else { 1 });
+        }
+        Some(a) if a.starts_with('-') => bail!(
+            "unknown option {a}
+{USAGE}"
+        ),
+        _ => {}
+    }
+    tracing_subscriber::fmt()
+        .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
+        .init();
+    if let Some((old, new)) = rl_api::system::raise_open_file_limit() {
+        info!(old, new, "open-file limit raised");
+    }
+    let path = std::env::args()
+        .nth(1)
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("rezaletlink.toml"));
+    let a = read_settings(&path)?;
+    for (key, near) in unknown_keys(&path) {
+        match near {
+            Some(k) => warn!(
+                "{}: unknown config key \"{key}\" (did you mean \"{k}\"?)",
+                path.display()
+            ),
+            None => warn!("{}: unknown config key \"{key}\" (ignored)", path.display()),
+        }
+    }
+    rl_voice::init_tls();
+    install_outbound(&a)?;
+    if let Some(p) = &a.proxy {
+        info!(proxy = %p, "source requests go through a proxy");
+    }
+    if let Some((block, strategy)) = &a.ip_block {
+        info!(ip_block = %block, strategy = strategy.name(), "route planner on");
+    }
+
+    let http = rl_youtube::http::Http::new().map_err(anyhow::Error::msg)?;
+    let (youtube, solver_name) = build_youtube(&a, &http);
+    let soundcloud = a.soundcloud.then(|| {
+        // Cache: the bot loads the same URL in autocomplete and right after in /play.
+        let s = Arc::new(
+            rl_sources::SoundCloud::new(Arc::new(http.clone()), a.soundcloud_client_id.as_deref())
+                .with_cache(std::time::Duration::from_secs(300)),
+        );
+        s.warm();
+        s
+    });
+    let bandcamp = a.bandcamp.then(|| {
+        Arc::new(
+            rl_sources::Bandcamp::new(Arc::new(http.clone()))
+                .with_cache(std::time::Duration::from_secs(300)),
+        )
+    });
+    let twitch = a
+        .twitch
+        .then(|| Arc::new(rl_sources::Twitch::new(Arc::new(http.clone()))));
+    let deezer = a.deezer.then(|| {
+        Arc::new(
+            rl_sources::Deezer::new(Arc::new(http.clone()))
+                .with_cache(std::time::Duration::from_secs(300)),
+        )
+    });
+    // Cached longer than the others: Apple allows about 20 requests a minute.
+    let apple_music = a.applemusic.then(|| {
+        Arc::new(
+            rl_sources::AppleMusic::new(Arc::new(http.clone()))
+                .with_cache(std::time::Duration::from_secs(1800)),
+        )
+    });
+    let lyrics = a
+        .lyrics
+        .then(|| Arc::new(rl_sources::LyricsClient::new(Arc::new(http.clone()))));
+    let sponsorblock = a
+        .sponsorblock
+        .then(|| Arc::new(rl_sources::SponsorBlock::new(Arc::new(http.clone()))));
+    let http_audio = if a.http {
+        Some(
+            rl_youtube::download::Downloader::new(rl_youtube::download::Config {
+                public_only: !a.http_allow_private,
+                user_agent: concat!("RezaletLink/", env!("CARGO_PKG_VERSION")),
+                ..Default::default()
+            })
+            .map_err(|e| anyhow::anyhow!("HTTP audio: {e}"))?,
+        )
+    } else {
+        None
+    };
+    let local = match &a.local_dir {
+        Some(dir) => Some(
+            rl_youtube::download::Downloader::local(dir)
+                .map_err(|e| anyhow::anyhow!("local_dir: {e}"))?,
+        ),
+        None => None,
+    };
+    // Before the players: a plugin that resolves its tracks at play time is theirs too.
+    let plugins = match &a.plugins_dir {
+        Some(dir) => {
+            let p = plugins::start(dir, a.http_allow_private, a.plugin_settings.clone()).await?;
+            if p.source.is_some() && !a.http {
+                warn!(
+                    "plugin tracks with an audio url are played by the HTTP source: set http = true to play them"
+                );
+            }
+            p
+        }
+        None => plugins::Started::default(),
+    };
+    let shared = rl_player::Shared::new(youtube.clone(), a.queue_depth)
+        .with_loudness_normalization(a.loudness_normalization)
+        .with_soundcloud(soundcloud.clone())
+        .with_bandcamp(bandcamp.clone())
+        .with_twitch(twitch.clone())
+        .with_http(http_audio.clone())
+        .with_local(local.clone())
+        .with_plugins(plugins.resolver)
+        .with_deezer(deezer.clone());
+    let matcher = shared.matcher.clone();
+    // Cache: the bot loads the same URL in autocomplete and right after in /play.
+    let spotify = match (&a.spotify, &a.spotify_token_url) {
+        (_, Some(url)) => Some(Arc::new(
+            rl_sources::Spotify::new_with_token_url(Arc::new(http.clone()), url, &a.spotify_market)
+                .with_cache(std::time::Duration::from_secs(300)),
+        )),
+        (Some((id, secret)), None) => Some(Arc::new(
+            rl_sources::Spotify::new(Arc::new(http.clone()), id, secret, &a.spotify_market)
+                .with_cache(std::time::Duration::from_secs(300)),
+        )),
+        // No account at all: the public embed pages (links work, `spsearch:` does not).
+        (None, None) if a.spotify_web => Some(Arc::new(
+            rl_sources::Spotify::new_web(Arc::new(http.clone()), &a.spotify_market)
+                .with_cache(std::time::Duration::from_secs(300)),
+        )),
+        (None, None) => None,
+    };
+    let factory: Arc<dyn rl_api::PlayerFactory> = Arc::new(rl_api::RealFactory::new(shared));
+    // Same matcher as the players: a match prefetched at load time is what play finds.
+    let source: Arc<dyn rl_api::Source> = Arc::new(rl_api::YouTubeSource::new(youtube, matcher));
+    info!(
+        version = env!("CARGO_PKG_VERSION"),
+        listen = %a.listen,
+        config = %path.display(),
+        signature_solver = solver_name,
+        spotify = spotify.is_some(),
+        soundcloud = soundcloud.is_some(),
+        bandcamp = bandcamp.is_some(),
+        twitch = twitch.is_some(),
+        deezer = deezer.is_some(),
+        applemusic = apple_music.is_some(),
+        lyrics = a.lyrics,
+        sponsorblock = a.sponsorblock,
+        http = a.http,
+        http_allow_private = a.http_allow_private,
+        local = a.local_dir.is_some(),
+        loudness_normalization = a.loudness_normalization,
+        track_encoding = match a.track_encoding {
+            rl_api::track::TrackEncoding::Rl1 => "rl1",
+            rl_api::track::TrackEncoding::Lavalink => "lavalink",
+        },
+        spotify_market = spotify.as_ref().map_or("-", |s| s.market()),
+        auth = if a.hosted.is_some() { "hosted keys" } else { "password" },
+        "RezaletLink starting"
+    );
+    let mut config = rl_api::Config::new(a.listen, a.password);
+    config.spotify = spotify;
+    config.soundcloud = soundcloud;
+    config.bandcamp = bandcamp;
+    config.twitch = twitch;
+    config.http = http_audio;
+    config.local = local;
+    config.track_encoding = a.track_encoding;
+    config.deezer = deezer;
+    config.apple_music = apple_music;
+    config.lyrics = lyrics;
+    config.sponsorblock = sponsorblock;
+    config.state_file = a.state_file.clone();
+    config.plugins = plugins.source;
+    let reporting = a.hosted.clone();
+    if let Some(h) = a.hosted {
+        config.auth = rl_api::Auth::Keys(hosted::start(http.clone(), h).await);
+    }
+    let server = rl_api::Server::start(config, factory, source).await?;
+    // Hosted servers send live statistics to the service (players, load, tracks started).
+    if let Some(h) = reporting {
+        hosted::start_reporting(http.clone(), h, server.observer());
+    }
+    if a.update_check {
+        update::start(http.clone());
+    }
+    let saver = server.state_saver();
+    if saver.is_some() {
+        info!("players are kept across restarts (state_file)");
+    }
+    let server = server.run();
+    let result = tokio::select! {
+        s = server => s,
+        signal = shutdown_signal() => {
+            info!("{signal}, shutting down");
+            Ok(())
+        }
+    };
+    // The last state, so a restart brings the players back from this moment.
+    if let Some(s) = saver {
+        s.save();
+    }
+    result
+}
+
+/// Ctrl+C, or SIGTERM on Unix (systemd, Docker); returns its name.
+async fn shutdown_signal() -> &'static str {
+    #[cfg(unix)]
+    {
+        let mut term =
+            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).ok();
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => "Ctrl+C",
+            _ = async {
+                match term.as_mut() {
+                    Some(t) => { t.recv().await; }
+                    None => std::future::pending::<()>().await,
+                }
+            } => "SIGTERM",
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = tokio::signal::ctrl_c().await;
+        "Ctrl+C"
+    }
+}

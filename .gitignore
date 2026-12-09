@@ -1,0 +1,32 @@
+/target/
+# Source plugins are built on their own
+/plugins/*/target/
+# Test bot (copy of newgen_rg): has a token, node_modules and its own .git — not committed
+/newgen_rgtest/
+# Secrets (password, token) — not committed
+rezaletlink.toml
+*.env
+# Logs and traffic records (may contain tokens/passwords)
+*.log
+/records/
+*.jsonl
+/.claude/
+
+# Machine-specific Cargo settings (e.g. a target dir outside OneDrive)
+/.cargo/config.toml
+
+# Fuzzing output
+/fuzz/target/
+/fuzz/corpus/
+/fuzz/artifacts/
+/fuzz/coverage/
+/fuzz/Cargo.lock
+
+# Turbopack build cache when website/ builds with the repository as its root
+/.next/
+
+# Client compatibility tests (compat/)
+/compat/node/node_modules/
+/compat/python/.venv/
+__pycache__/
+/THIRD_PARTY_LICENSES
