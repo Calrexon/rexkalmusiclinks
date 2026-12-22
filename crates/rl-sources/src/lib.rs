@@ -8,7 +8,7 @@
 //! - [`identifier`]: `spsearch:`, `open.spotify.com/...` and `spotify:track:...` identifiers;
 //! - [`spotify`]: Spotify Web API client (client credentials token, search, track, album,
 //!   playlist, artist's top tracks); with no account (`spotify_web`) the same links are read
-//!   from Spotify's public embed pages, and only search needs a token;
+//!   from Spotify's public embed pages, and search uses the anonymous web player's token;
 //! - [`parse`]: source-independent track/playlist structures from the API JSON;
 //! - [`matching`]: the YouTube video for a Spotify track (LavaSrc provider order:
 //!   `ytsearch:"ISRC"`, then `ytsearch:title artist`; the duration check is our addition).

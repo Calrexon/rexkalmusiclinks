@@ -63,6 +63,47 @@ async fn token_cache_and_auth_header() {
 }
 
 #[tokio::test]
+async fn web_search_without_credentials() {
+    let t = Arc::new(FakeTransport::new());
+    t.add("https://open.spotify.com/api/server-time", 200, r#"{"serverTime":1700000000}"#);
+    let expires = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64
+        + 3_600_000;
+    t.add(
+        "https://open.spotify.com/api/token?",
+        200,
+        &format!(
+            r#"{{"accessToken":"ANON-TOKEN","accessTokenExpirationTimestampMs":{expires},"isAnonymous":true}}"#
+        ),
+    );
+    t.add(
+        "https://api-partner.spotify.com/pathfinder/v2/query",
+        200,
+        r#"{"data":{"searchV2":{"tracksV2":{"items":[{"item":{"data":{
+            "__typename":"Track","trackMediaType":"AUDIO","id":"4PTG3Z6ehGkBFwjybzWkR8",
+            "name":"Never Gonna Give You Up",
+            "artists":{"items":[{"profile":{"name":"Rick Astley"}}]},
+            "duration":{"totalMilliseconds":213573},
+            "albumOfTrack":{"coverArt":{"sources":[{"url":"big","width":640,"height":640}]}}
+        }}}]}}}}"#,
+    );
+    let s = Spotify::new_web(t.clone(), "US");
+    let v = s.search("never gonna give you up").await.unwrap();
+    assert_eq!(v.len(), 1);
+    assert_eq!(v[0].id, "4PTG3Z6ehGkBFwjybzWkR8");
+    assert_eq!(v[0].title, "Never Gonna Give You Up");
+    assert_eq!(v[0].author, "Rick Astley");
+    assert_eq!(v[0].duration_ms, 213_573);
+    assert_eq!(v[0].artwork_url.as_deref(), Some("big"));
+    let h = t.history();
+    assert!(h.iter().any(|r| r.starts_with("GET https://open.spotify.com/api/token?")
+        && r.contains("totp=371599&totpServer=371599&totpVer=61")));
+    assert!(h.iter().any(|r| r.starts_with("POST https://api-partner.spotify.com/pathfinder/v2/query | Bearer ANON-TOKEN")));
+}
+
+#[tokio::test]
 async fn search() {
     let (t, s) = setup();
     t.add(&format!("{API}/search?"), 200, SEARCH);

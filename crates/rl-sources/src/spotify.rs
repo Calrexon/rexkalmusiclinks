@@ -22,9 +22,11 @@
 use std::fmt;
 use std::future::Future;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use hmac::{Hmac, Mac};
 use serde_json::Value;
+use sha1::Sha1;
 use tracing::{debug, warn};
 
 use crate::cache::TtlCache;
@@ -34,6 +36,15 @@ use crate::transport::Transport;
 
 pub const TOKEN_URL: &str = "https://accounts.spotify.com/api/token";
 pub const API: &str = "https://api.spotify.com/v1";
+/// Anonymous web-player auth (no account, no Premium).
+const WEB_TOKEN_URL: &str = "https://open.spotify.com/api/token";
+const SERVER_TIME_URL: &str = "https://open.spotify.com/api/server-time";
+const PATHFINDER_URL: &str = "https://api-partner.spotify.com/pathfinder/v2/query";
+const SEARCH_HASH: &str = "db61238974d27839a136c9dc02bfdbe3fab7635f21cf85976ebff9a1ee281345";
+const TOTP_VER: &str = "61";
+const TOTP_SECRET: &str = ",7/*F(\"rLJ2oxaKL^f+E1xvP@N";
+const WEB_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 \
+     (KHTML, like Gecko) Chrome/146.0.0.0 Safari/537.36";
 /// At most this many tracks are read from an album / playlist.
 pub const MAX_TRACKS: usize = 1000;
 /// `spsearch:` results (Spotify's upper limit in development mode is also 10).
@@ -102,15 +113,14 @@ enum Credentials {
     Client(String),
     /// A service that hands out anonymous tokens (LavaSrc's `customTokenEndpoint`).
     Endpoint(String),
-    /// No account at all: the public embed pages (`open.spotify.com/embed/...`). Tracks, albums,
-    /// playlists and artists' top tracks work (playlists: the first 50 tracks, the embed's
-    /// limit); `spsearch:` needs a token.
+    /// No account at all: links use the public embed pages (`open.spotify.com/embed/...`),
+    /// search uses the anonymous web player's token.
     Web,
 }
 
-/// `spsearch:` without a token (the embed pages cannot be searched).
-pub const NO_SEARCH_MESSAGE: &str = "Spotify search needs spotify_client_id/spotify_client_secret \
-     or a spotify_token_url; without them RezaletLink can open Spotify links but cannot search ";
+/// Anonymous web search failed; links still work from the embed pages.
+pub const NO_SEARCH_MESSAGE: &str = "anonymous Spotify web search is unavailable; if it keeps \
+     failing, set spotify_token_url in rezaletlink.toml ";
 
 /// Public embed pages (metadata without an account).
 pub const EMBED: &str = "https://open.spotify.com/embed";
@@ -151,7 +161,7 @@ impl Spotify {
         Self::with_credentials(transport, Credentials::Client(auth), market)
     }
 
-    /// No account and no token: link metadata comes from Spotify's public embed pages.
+    /// No account and no token: links come from embed pages, search from the anonymous web player.
     pub fn new_web(transport: Arc<dyn Transport>, market: &str) -> Self {
         Self::with_credentials(transport, Credentials::Web, market)
     }
@@ -208,6 +218,16 @@ impl Spotify {
         {
             return Ok(t.value.clone());
         }
+        // Anonymous web-player token: TOTP from Spotify's server time, no account needed.
+        let web_url = match &self.credentials {
+            Credentials::Web => {
+                let totp = web_totp(self.server_time_ms().await);
+                Some(format!(
+                    "{WEB_TOKEN_URL}?reason=init&productType=web-player&totp={totp}&totpServer={totp}&totpVer={TOTP_VER}"
+                ))
+            }
+            _ => None,
+        };
         let (headers, body, url, post) = match &self.credentials {
             Credentials::Client(auth) => (
                 vec![
@@ -228,7 +248,17 @@ impl Spotify {
                 url.as_str(),
                 false,
             ),
-            Credentials::Web => return Err(Other(NO_SEARCH_MESSAGE.into())),
+            Credentials::Web => (
+                vec![
+                    ("user-agent", WEB_UA),
+                    ("origin", "https://open.spotify.com"),
+                    ("referer", "https://open.spotify.com/"),
+                    ("accept", "application/json"),
+                ],
+                None,
+                web_url.as_deref().unwrap_or(""),
+                false,
+            ),
         };
         let request = self.transport.request(post, url, &headers, body);
         let c = tokio::time::timeout(REQUEST_TIMEOUT, request)
@@ -248,7 +278,10 @@ impl Spotify {
                     "could not get a Spotify token from spotify_token_url (HTTP {})",
                     c.status
                 )),
-                Credentials::Web => Other(NO_SEARCH_MESSAGE.into()),
+                Credentials::Web => Other(format!(
+                    "could not get an anonymous Spotify web token (HTTP {})",
+                    c.status
+                )),
             });
         }
         let v: Value = serde_json::from_slice(&c.body)
@@ -264,12 +297,35 @@ impl Spotify {
         Ok(value)
     }
 
+    /// Spotify's server time in milliseconds; local clock if the endpoint is unreachable.
+    async fn server_time_ms(&self) -> u64 {
+        let headers = [("user-agent", WEB_UA), ("accept", "application/json")];
+        let request = self
+            .transport
+            .request(false, SERVER_TIME_URL, &headers, None);
+        let Ok(Ok(c)) = tokio::time::timeout(REQUEST_TIMEOUT, request).await else {
+            return now_ms();
+        };
+        if c.status != 200 {
+            return now_ms();
+        }
+        serde_json::from_slice::<Value>(&c.body)
+            .ok()
+            .and_then(|v| v["serverTime"].as_f64())
+            .filter(|s| s.is_finite() && *s > 0.0)
+            .map(|s| (s * 1000.0) as u64)
+            .unwrap_or_else(now_ms)
+    }
+
     /// The `__NEXT_DATA__` JSON of `open.spotify.com/embed/<kind>/<id>` (no account needed).
     async fn embed_page(&self, kind: &str, id: &str) -> Result<Value, SpotifyError> {
         let url = format!("{EMBED}/{kind}/{}", percent_encode(id));
         // The pages are the web player's: ask like a browser.
         let headers = [
-            ("user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"),
+            (
+                "user-agent",
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+            ),
             ("accept", "text/html,application/xhtml+xml"),
             ("accept-language", "en"),
         ];
@@ -286,7 +342,8 @@ impl Spotify {
             s => return Err(Other(format!("Spotify embed page HTTP {s}"))),
         }
         let html = String::from_utf8_lossy(&c.body);
-        parse::embed_json(&html).ok_or_else(|| Other("could not read the Spotify embed page".into()))
+        parse::embed_json(&html)
+            .ok_or_else(|| Other("could not read the Spotify embed page".into()))
     }
 
     /// JSON from the API. If `path` starts with `/` it is appended to the API root; a full url
@@ -393,7 +450,7 @@ impl Spotify {
 
     async fn search_api(&self, query: &str) -> Result<Vec<SpotifyTrack>, SpotifyError> {
         if matches!(self.credentials, Credentials::Web) {
-            return Err(Other(NO_SEARCH_MESSAGE.into()));
+            return self.web_search(query).await;
         }
         let v = self
             .get(&format!(
@@ -403,6 +460,61 @@ impl Spotify {
             ))
             .await?;
         Ok(parse::parse_search(&v))
+    }
+
+    /// Search through the Spotify web player's Pathfinder GraphQL API with an anonymous token.
+    async fn web_search(&self, query: &str) -> Result<Vec<SpotifyTrack>, SpotifyError> {
+        let body = serde_json::json!({
+            "variables": {
+                "searchTerm": query,
+                "offset": 0,
+                "limit": SEARCH_LIMIT,
+                "numberOfTopResults": 5,
+                "includeAudiobooks": false,
+                "includeArtistHasConcertsField": false,
+                "includePreReleases": false
+            },
+            "operationName": "searchDesktop",
+            "extensions": { "persistedQuery": { "version": 1, "sha256Hash": SEARCH_HASH } }
+        })
+        .to_string()
+        .into_bytes();
+        let mut force = false;
+        for attempt in 1..=2 {
+            let token = self.token(force).await?;
+            let auth = format!("Bearer {token}");
+            let headers = [
+                ("authorization", auth.as_str()),
+                ("content-type", "application/json; charset=utf-8"),
+                ("accept", "application/json"),
+                ("user-agent", WEB_UA),
+                ("referer", "https://open.spotify.com/"),
+                ("app-platform", "WebPlayer"),
+                ("spotify-app-version", "1.2.87.221.ge160d899"),
+            ];
+            let request =
+                self.transport
+                    .request(true, PATHFINDER_URL, &headers, Some(body.clone()));
+            let c = tokio::time::timeout(REQUEST_TIMEOUT, request)
+                .await
+                .map_err(|_| Other("Spotify web search timed out".into()))?
+                .map_err(|e| Other(format!("Spotify web search failed: {e}")))?;
+            match c.status {
+                200..=299 => {
+                    let v: Value = serde_json::from_slice(&c.body)
+                        .map_err(|e| Other(format!("Spotify web search is not JSON: {e}")))?;
+                    if v.get("errors").is_some() {
+                        return Err(Other(NO_SEARCH_MESSAGE.into()));
+                    }
+                    return Ok(parse::parse_web_search(&v));
+                }
+                401 if attempt == 1 => force = true,
+                s => {
+                    return Err(Other(format!("Spotify web search HTTP {s}")));
+                }
+            }
+        }
+        Err(Other(NO_SEARCH_MESSAGE.into()))
     }
 
     pub async fn track(&self, id: &str) -> Result<SpotifyTrack, SpotifyError> {
@@ -614,5 +726,43 @@ impl Spotify {
                 }
             }
         }
+    }
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or_default()
+}
+
+/// RFC 6238 TOTP (6 digits, HMAC-SHA1, 30 s step) for Spotify's anonymous web player.
+fn web_totp(timestamp_ms: u64) -> String {
+    // XOR each byte, then join the decimal byte values (the web player's bootstrap secret).
+    let key: String = TOTP_SECRET
+        .bytes()
+        .enumerate()
+        .map(|(i, b)| (b ^ ((i % 33) + 9) as u8).to_string())
+        .collect();
+    let counter = timestamp_ms / 1000 / 30;
+    let mut mac = <Hmac<Sha1> as Mac>::new_from_slice(key.as_bytes())
+        .expect("HMAC accepts keys of any length");
+    mac.update(&counter.to_be_bytes());
+    let d = mac.finalize().into_bytes();
+    let off = (d[d.len() - 1] & 0x0f) as usize;
+    let n = (u32::from(d[off] & 0x7f) << 24)
+        | (u32::from(d[off + 1]) << 16)
+        | (u32::from(d[off + 2]) << 8)
+        | u32::from(d[off + 3]);
+    format!("{:06}", n % 1_000_000)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn anonymous_totp_matches_rfc6238() {
+        assert_eq!(web_totp(1_700_000_000_000), "371599");
     }
 }

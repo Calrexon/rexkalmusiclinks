@@ -13,8 +13,8 @@
 //! spotify_client_secret = "..."       # `spsearch:` and open.spotify.com URLs are enabled)
 //! spotify_token_url = "https://..."   # optional: get the Spotify token from this service
 //!                                     # instead of a client id/secret (no Premium account needed)
-//! spotify_web = true                  # optional: Spotify links without any account (public
-//!                                     # embed pages; `spsearch:` still needs a token)
+//! spotify_web = true                  # optional: Spotify links and `spsearch:` without any
+//!                                     # account (embed pages + anonymous web-player search)
 //! spotify_market = "TR"               # optional: Spotify market (default "US")
 //! soundcloud = false                  # optional: `scsearch:` and soundcloud.com URLs (uses the
 //!                                     # web player's public client_id, not an official API)

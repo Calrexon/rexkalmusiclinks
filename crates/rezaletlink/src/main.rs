@@ -224,7 +224,7 @@ async fn main() -> anyhow::Result<()> {
             rl_sources::Spotify::new(Arc::new(http.clone()), id, secret, &a.spotify_market)
                 .with_cache(std::time::Duration::from_secs(300)),
         )),
-        // No account at all: the public embed pages (links work, `spsearch:` does not).
+        // No account at all: embed pages for links, anonymous web token for `spsearch:`.
         (None, None) if a.spotify_web => Some(Arc::new(
             rl_sources::Spotify::new_web(Arc::new(http.clone()), &a.spotify_market)
                 .with_cache(std::time::Duration::from_secs(300)),

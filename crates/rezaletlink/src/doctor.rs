@@ -278,13 +278,11 @@ pub async fn doctor(path: &Path) -> bool {
             Err(_) => r.fail("spotify", "no answer in 20 s"),
         }
     } else if a.spotify_web {
-        // No token: a link from the public embed page (the same path the server uses).
+        // No credentials: the anonymous web player's search (the same path the server uses).
         let s = rl_sources::Spotify::new_web(transport(), &a.spotify_market);
-        match tokio::time::timeout(WAIT, s.track("4uLU6hMCjMI75M1A2tKUQC")).await {
-            Ok(Ok(t)) => r.ok(
-                "spotify",
-                format!("embed pages work (\"{}\"); spsearch: needs a token", t.title),
-            ),
+        match tokio::time::timeout(WAIT, s.search("Never Gonna Give You Up")).await {
+            Ok(Ok(v)) if !v.is_empty() => r.ok("spotify", "anonymous web search works"),
+            Ok(Ok(_)) => r.warn("spotify", "anonymous web search found nothing"),
             Ok(Err(e)) => r.fail("spotify", format!("{e} (spotify_web)")),
             Err(_) => r.fail("spotify", "no answer in 20 s"),
         }

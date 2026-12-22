@@ -103,10 +103,10 @@ jobs:
       matrix:
         include:
           # Built on Ubuntu 22.04 (glibc 2.35) so the binary also runs on older distributions.
-          - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu, exe: rezaletlink }
-          - { os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu, exe: rezaletlink }
-          - { os: windows-2022, target: x86_64-pc-windows-msvc, exe: rezaletlink.exe }
-          - { os: macos-15, target: aarch64-apple-darwin, exe: rezaletlink, optional: true }
+          - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu, exe: rezaletlink, asset: rezaletlink-linux-x64 }
+          - { os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu, exe: rezaletlink, asset: rezaletlink-linux-arm64 }
+          - { os: windows-2022, target: x86_64-pc-windows-msvc, exe: rezaletlink.exe, asset: rezaletlink-win32-x64.exe }
+          - { os: macos-15, target: aarch64-apple-darwin, exe: rezaletlink, optional: true, asset: rezaletlink-darwin-arm64 }
           # The same with source plugin support (`rezaletlink-plugins-<tag>-<target>`): about
           # twice the size, so a build of its own.
           - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu, exe: rezaletlink, plugins: true }
@@ -134,7 +134,7 @@ jobs:
           name="rezaletlink-${{ matrix.plugins && 'plugins-' || '' }}${GITHUB_REF_NAME}-${{ matrix.target }}"
           mkdir "$name"
           cp "target/dist/${{ matrix.exe }}" "$name/"
-          cp LICENSE NOTICE THIRD_PARTY_LICENSES README.md rezaletlink.example.toml "$name/"
+          cp LICENSE NOTICE THIRD_PARTY_LICENSES README.md rezaletlink.example.toml rezaletlink.toml index.js "$name/"
           if [ "${{ matrix.plugins }}" = "true" ]; then
             rustup target add wasm32-wasip2
             mkdir "$name/plugins"
@@ -147,14 +147,45 @@ jobs:
           fi
           if [ "${{ runner.os }}" = "Windows" ]; then
             7z a "$name.zip" "$name" > /dev/null
-            echo "ASSET=$name.zip" >> "$GITHUB_ENV"
+            archive="$name.zip"
           else
             tar czf "$name.tar.gz" "$name"
-            echo "ASSET=$name.tar.gz" >> "$GITHUB_ENV"
+            archive="$name.tar.gz"
+          fi
+          # Raw executable for the SHA-256-verified index.js launcher (binaries only).
+          if [ -n "${{ matrix.asset }}" ]; then
+            cp "target/dist/${{ matrix.exe }}" "${{ matrix.asset }}"
+            printf 'FILES=%s\n%s\n' "$archive" "${{ matrix.asset }}" >> "$GITHUB_ENV"
+          else
+            printf 'FILES=%s\n' "$archive" >> "$GITHUB_ENV"
           fi
       - uses: softprops/action-gh-release@v2
         with:
-          files: ${{ env.ASSET }}
+          files: ${{ env.FILES }}
+
+  # Hashes for the raw binaries downloaded by index.js.
+  checksums:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: release
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: publish SHA256SUMS
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir dist
+          for f in rezaletlink-linux-x64 rezaletlink-linux-arm64 rezaletlink-win32-x64.exe rezaletlink-darwin-arm64; do
+            gh release download "${GITHUB_REF_NAME}" --pattern "$f" --dir dist || true
+          done
+          cd dist
+          : > SHA256SUMS
+          for f in rezaletlink-linux-x64 rezaletlink-linux-arm64 rezaletlink-win32-x64.exe rezaletlink-darwin-arm64; do
+            if [ -f "$f" ]; then sha256sum "$f" >> SHA256SUMS; fi
+          done
+          test -s SHA256SUMS
+          gh release upload "${GITHUB_REF_NAME}" SHA256SUMS --clobber
 
   # The container image from the Linux binaries above (ghcr.io/rezaletdev/rezaletlink).
   docker:

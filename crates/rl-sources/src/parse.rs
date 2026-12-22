@@ -163,6 +163,44 @@ pub fn parse_search(v: &Value) -> Vec<SpotifyTrack> {
         .unwrap_or_default()
 }
 
+/// Pathfinder `searchDesktop` tracks (`data.searchV2.tracksV2.items[*].item.data`).
+pub fn parse_web_search(v: &Value) -> Vec<SpotifyTrack> {
+    v["data"]["searchV2"]["tracksV2"]["items"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|i| {
+                    let t = &i["item"]["data"];
+                    if t["__typename"].as_str() != Some("Track")
+                        || t["trackMediaType"].as_str() == Some("MIX")
+                    {
+                        return None;
+                    }
+                    let id = text(&t["id"]).filter(|k| crate::identifier::is_valid_id(k))?;
+                    let title = text(&t["name"])?;
+                    let author = t["artists"]["items"]
+                        .as_array()
+                        .map(|a| {
+                            a.iter()
+                                .filter_map(|x| text(&x["profile"]["name"]))
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        })
+                        .unwrap_or_default();
+                    Some(SpotifyTrack {
+                        id,
+                        title,
+                        author,
+                        duration_ms: t["duration"]["totalMilliseconds"].as_u64().unwrap_or(0),
+                        isrc: None,
+                        artwork_url: largest_image(&t["albumOfTrack"]["coverArt"]["sources"]),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 /// Paged track array (`paging object`): album tracks (entry = track) or playlist tracks
 /// (entry = `{track}` / `{item}`). Returns: tracks and the `next` url.
 pub fn parse_page(v: &Value, album_artwork: Option<&str>) -> (Vec<SpotifyTrack>, Option<String>) {
@@ -274,7 +312,10 @@ fn embed_entity(v: &Value) -> Option<&Value> {
 
 /// Largest image of `visualIdentity.image` / `coverArt.sources` (embed pages).
 fn embed_artwork(entity: &Value) -> Option<String> {
-    for images in [&entity["visualIdentity"]["image"], &entity["coverArt"]["sources"]] {
+    for images in [
+        &entity["visualIdentity"]["image"],
+        &entity["coverArt"]["sources"],
+    ] {
         let Some(array) = images.as_array() else {
             continue;
         };
@@ -367,6 +408,35 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn web_search_parses_pathfinder_tracks() {
+        let v = json!({
+            "data": { "searchV2": { "tracksV2": { "items": [
+                { "item": { "data": {
+                    "__typename": "Track", "trackMediaType": "AUDIO",
+                    "id": "4PTG3Z6ehGkBFwjybzWkR8", "name": "Never Gonna Give You Up",
+                    "artists": { "items": [
+                        { "profile": { "name": "Rick Astley" } },
+                        { "profile": { "name": "Others" } }
+                    ] },
+                    "duration": { "totalMilliseconds": 213573 },
+                    "albumOfTrack": { "coverArt": { "sources": [
+                        {"url": "small", "width": 64, "height": 64},
+                        {"url": "big", "width": 640, "height": 640}
+                    ]} }
+                }}},
+                { "item": { "data": { "__typename": "Mix", "id": "bad" } } }
+            ]}}}
+        });
+        let tracks = parse_web_search(&v);
+        assert_eq!(tracks.len(), 1);
+        assert_eq!(tracks[0].id, "4PTG3Z6ehGkBFwjybzWkR8");
+        assert_eq!(tracks[0].title, "Never Gonna Give You Up");
+        assert_eq!(tracks[0].author, "Rick Astley, Others");
+        assert_eq!(tracks[0].duration_ms, 213573);
+        assert_eq!(tracks[0].artwork_url.as_deref(), Some("big"));
+    }
+
+    #[test]
     fn largest_image_choice() {
         let g = json!([
             {"url": "k", "width": 64, "height": 64},
@@ -445,7 +515,10 @@ mod tests {
         let l = parse_embed_list(&v, PlaylistKind::Album, "6eUW0wxWtzkFdaEFsTJto6").unwrap();
         assert_eq!(l.name, "Whenever You Need Somebody");
         assert_eq!(l.kind, PlaylistKind::Album);
-        assert_eq!(l.url, "https://open.spotify.com/album/6eUW0wxWtzkFdaEFsTJto6");
+        assert_eq!(
+            l.url,
+            "https://open.spotify.com/album/6eUW0wxWtzkFdaEFsTJto6"
+        );
         assert_eq!(l.author.as_deref(), Some("Rick Astley"));
         assert_eq!(l.owner.as_deref(), Some("rick astley"));
         assert_eq!(l.artwork_url.as_deref(), Some("cover"));

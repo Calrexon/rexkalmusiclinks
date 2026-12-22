@@ -44,6 +44,7 @@ p256 = { version = "0.13", features = ["ecdh", "ecdsa"] }
 hkdf = "0.12"
 hmac = "0.12"
 sha2 = "0.10"
+sha1 = "0.10"
 aes-gcm = "0.10"
 rand_core = { version = "0.6", features = ["getrandom"] }
 # Opus encoder/decoder (§0 decision: libopus binding; only on the volume/filter path).
@@ -62,6 +63,8 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)"] }
 
 [workspace.lints.clippy]
 dbg_macro = "warn"
+# Codec loops follow spec-defined fixed ranges; index form is intentional.
+needless_range_loop = "allow"
 
 [profile.release]
 debug = 1
