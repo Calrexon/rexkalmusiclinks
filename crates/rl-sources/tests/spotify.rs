@@ -65,7 +65,11 @@ async fn token_cache_and_auth_header() {
 #[tokio::test]
 async fn web_search_without_credentials() {
     let t = Arc::new(FakeTransport::new());
-    t.add("https://open.spotify.com/api/server-time", 200, r#"{"serverTime":1700000000}"#);
+    t.add(
+        "https://open.spotify.com/api/server-time",
+        200,
+        r#"{"serverTime":1700000000}"#,
+    );
     let expires = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
@@ -98,9 +102,14 @@ async fn web_search_without_credentials() {
     assert_eq!(v[0].duration_ms, 213_573);
     assert_eq!(v[0].artwork_url.as_deref(), Some("big"));
     let h = t.history();
-    assert!(h.iter().any(|r| r.starts_with("GET https://open.spotify.com/api/token?")
-        && r.contains("totp=371599&totpServer=371599&totpVer=61")));
-    assert!(h.iter().any(|r| r.starts_with("POST https://api-partner.spotify.com/pathfinder/v2/query | Bearer ANON-TOKEN")));
+    assert!(
+        h.iter()
+            .any(|r| r.starts_with("GET https://open.spotify.com/api/token?")
+                && r.contains("totp=371599&totpServer=371599&totpVer=61"))
+    );
+    assert!(h.iter().any(|r| r.starts_with(
+        "POST https://api-partner.spotify.com/pathfinder/v2/query | Bearer ANON-TOKEN"
+    )));
 }
 
 #[tokio::test]
