@@ -6,7 +6,7 @@
 //! A SoundCloud track is resolved to the signed url of its HLS playlist (or, for MP3-only uploads,
 //! its MP3 file); when that expires, the track is resolved again (same preset).
 
-use rl_sources::{Bandcamp, SoundCloud, Twitch};
+use rl_sources::{Bandcamp, SoundCloud, SoundCloudTrack, Twitch};
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -74,7 +74,14 @@ pub(crate) async fn resolve(
                 ms = t.elapsed().as_millis() as u64,
                 "will play Spotify track"
             );
-            youtube(&yt, video, normalize).await
+            youtube_with_soundcloud_fallback(
+                &yt,
+                soundcloud.as_ref(),
+                video,
+                (&title, &author, duration_ms),
+                normalize,
+            )
+            .await
         }
         InternalSource::External(TrackSource::Deezer {
             id,
@@ -116,7 +123,14 @@ pub(crate) async fn resolve(
                 ms = t.elapsed().as_millis() as u64,
                 "will play Deezer track"
             );
-            youtube(&yt, video, normalize).await
+            youtube_with_soundcloud_fallback(
+                &yt,
+                soundcloud.as_ref(),
+                video,
+                (&title, &author, duration_ms),
+                normalize,
+            )
+            .await
         }
         InternalSource::External(TrackSource::AppleMusic {
             id,
@@ -143,7 +157,14 @@ pub(crate) async fn resolve(
                 ms = t.elapsed().as_millis() as u64,
                 "will play Apple Music song"
             );
-            youtube(&yt, video, normalize).await
+            youtube_with_soundcloud_fallback(
+                &yt,
+                soundcloud.as_ref(),
+                video,
+                (&title, &author, duration_ms),
+                normalize,
+            )
+            .await
         }
         InternalSource::External(TrackSource::SoundCloud { url }) => {
             let sc = soundcloud.ok_or("SoundCloud is not enabled on this RezaletLink")?;
@@ -362,6 +383,71 @@ pub(crate) fn normalization_gain(loudness_db: Option<f32>) -> f32 {
             10f32.powf(-db.min(NORMALIZE_MAX_DB) / 20.0)
         }
         _ => 1.0,
+    }
+}
+
+/// Plays a YouTube video; when YouTube gives no audio (for example the server's IP is on the
+/// "confirm you're not a bot" block) and SoundCloud is enabled, the same song is searched on
+/// SoundCloud and played from there. The original YouTube error is kept when that fails too.
+async fn youtube_with_soundcloud_fallback(
+    yt: &YouTube,
+    sc: Option<&Arc<SoundCloud>>,
+    id: String,
+    (title, author, duration_ms): (&str, &str, u64),
+    normalize: bool,
+) -> Result<Resolved, String> {
+    let cause = match youtube(yt, id, normalize).await {
+        Ok(r) => return Ok(r),
+        Err(e) => e,
+    };
+    let Some(sc) = sc else {
+        return Err(cause);
+    };
+    let t = Instant::now();
+    let query = format!("{title} {author}");
+    let tracks = match sc.search(query.trim()).await {
+        Ok(tracks) => tracks,
+        Err(e) => {
+            info!(title, author, error = %e, "SoundCloud fallback search failed");
+            return Err(cause);
+        }
+    };
+    let Some(pick) = pick_soundcloud(&tracks, duration_ms) else {
+        info!(
+            title,
+            author,
+            results = tracks.len(),
+            "SoundCloud fallback found no matching track"
+        );
+        return Err(cause);
+    };
+    info!(
+        title,
+        author,
+        url = %pick.url,
+        duration_ms = pick.duration_ms,
+        ms = t.elapsed().as_millis() as u64,
+        "SoundCloud fallback after YouTube failed"
+    );
+    match soundcloud_stream(sc.clone(), pick.url.clone()).await {
+        Ok(r) => Ok(r),
+        Err(e) => {
+            info!(url = %pick.url, error = %e, "SoundCloud fallback stream failed");
+            Err(cause)
+        }
+    }
+}
+
+/// First SoundCloud result (of the top five) whose length fits the wanted length within the
+/// same tolerance used for Spotify → YouTube matching. `None` when nothing fits, so a cover or
+/// a remix of another length is not played in place of the wanted song.
+fn pick_soundcloud(tracks: &[SoundCloudTrack], duration_ms: u64) -> Option<&SoundCloudTrack> {
+    let mut candidates = tracks.iter().take(5);
+    match duration_ms {
+        0 => candidates.next(),
+        _ => {
+            candidates.find(|t| rl_sources::matching::duration_matches(duration_ms, t.duration_ms))
+        }
     }
 }
 
@@ -586,6 +672,43 @@ connection: close
             .err()
             .unwrap();
         assert!(e.contains("http = true"), "{e}");
+    }
+
+    fn sc_track(url: &str, duration_ms: u64) -> rl_sources::SoundCloudTrack {
+        rl_sources::SoundCloudTrack {
+            id: url.to_owned(),
+            url: url.to_owned(),
+            title: "t".into(),
+            author: "a".into(),
+            duration_ms,
+            artwork_url: None,
+            isrc: None,
+        }
+    }
+
+    #[test]
+    fn soundcloud_fallback_picks_the_closest_length() {
+        let tracks = [
+            sc_track("remix", 240_000),
+            sc_track("song", 186_000),
+            sc_track("short", 30_000),
+        ];
+        assert_eq!(
+            super::pick_soundcloud(&tracks, 186_000).map(|t| t.url.as_str()),
+            Some("song")
+        );
+        assert_eq!(
+            super::pick_soundcloud(&tracks, 30_000).map(|t| t.url.as_str()),
+            Some("short")
+        );
+        // Unknown length: the first result.
+        assert_eq!(
+            super::pick_soundcloud(&tracks, 0).map(|t| t.url.as_str()),
+            Some("remix")
+        );
+        // Nothing close enough: no track, not a cover of another length.
+        assert!(super::pick_soundcloud(&tracks, 100_000).is_none());
+        assert!(super::pick_soundcloud(&[], 186_000).is_none());
     }
 
     #[test]

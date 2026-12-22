@@ -973,6 +973,7 @@ async fn state_env(path: &std::path::Path) -> (Env, rl_api::StateSaver) {
     config.update_interval = Duration::from_secs(600);
     config.stats_interval = Duration::from_secs(600);
     config.state_file = Some(path.to_owned());
+    config.restored_voice_grace = Duration::from_millis(300);
     let source = Arc::new(FakeSource::new(catalog()));
     let s = Server::start(config, Arc::new(factory.clone()), source.clone())
         .await
@@ -1083,6 +1084,93 @@ async fn restored_player_gives_way_to_a_new_session() {
     assert_eq!(d, 200);
     assert_eq!(v, json!([]));
     let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Restores one resuming player in a new server (the old one saved it) and returns that server,
+/// the session id and the restored engine.
+async fn restored_player(
+    path: &std::path::Path,
+) -> (
+    Env,
+    rl_api::StateSaver,
+    String,
+    Arc<rl_api::fake::FakePlayer>,
+) {
+    let _ = std::fs::remove_file(path);
+    let (o1, saver1) = state_env(path).await;
+    let (ws, s, _) = playing_session(&o1, Some(120)).await;
+    saver1.save();
+    close(ws).await;
+    let (o2, saver2) = state_env(path).await;
+    let f = o2.factory.player(GUILD).unwrap();
+    (o2, saver2, s, f)
+}
+
+fn voice_closed(code: u16) -> PlayerEvent {
+    PlayerEvent::VoiceClosed {
+        code,
+        reason: "closed".to_owned(),
+        by_remote: true,
+    }
+}
+
+#[tokio::test]
+async fn restored_player_without_a_voice_session_is_removed() {
+    let dir = std::env::temp_dir().join(format!("rl-state-stale-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("state.json");
+
+    // Discord ends the saved voice session and the bot sends nothing new: removed after the grace.
+    let (o, saver, s, f) = restored_player(&path).await;
+    f.event(voice_closed(4006));
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    assert!(!f.is_closed(), "removed before the grace ended");
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert!(f.is_closed(), "the silent restored player is kept");
+    let (d, v) = request(o.addr, "GET", &format!("/v4/sessions/{s}/players"), None).await;
+    assert_eq!(d, 200);
+    assert_eq!(v, json!([]));
+    // The session waits for its client as before; the player is not saved again.
+    saver.save();
+    let saved: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(saved["sessions"][0]["players"], json!([]));
+
+    // The bot sends new voice info in time: kept.
+    let (o, _saver, s, f) = restored_player(&path).await;
+    f.event(voice_closed(4006));
+    let mut renewed = voice();
+    renewed["sessionId"] = json!("ses2");
+    let (d, _) = request(
+        o.addr,
+        "PATCH",
+        &player_path(&s),
+        Some(json!({"voice": renewed})),
+    )
+    .await;
+    assert_eq!(d, 200);
+    tokio::time::sleep(Duration::from_millis(550)).await;
+    assert!(!f.is_closed(), "a player with new voice info was removed");
+
+    // A close the engine retries by itself (4015): kept.
+    let (_o, _saver, _s, f) = restored_player(&path).await;
+    f.event(voice_closed(4015));
+    tokio::time::sleep(Duration::from_millis(550)).await;
+    assert!(
+        !f.is_closed(),
+        "a player reconnecting by itself was removed"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn live_player_is_not_removed_after_a_voice_close() {
+    // Not restored: a 4006 is the bot's to handle, as in Lavalink.
+    let o = env().await;
+    let (_ws, _s, _) = playing_session(&o, None).await;
+    let f = o.factory.player(GUILD).unwrap();
+    f.event(voice_closed(4006));
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert!(!f.is_closed());
 }
 
 #[tokio::test]

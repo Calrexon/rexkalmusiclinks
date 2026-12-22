@@ -210,6 +210,10 @@ pub(crate) struct Player {
     /// Restored after a restart: the bot already had `TrackStartEvent` for the track playing, so
     /// the next start sends none.
     quiet_start: std::sync::atomic::AtomicBool,
+    /// Restored after a restart with the saved voice info, and no client has sent new voice info
+    /// since: how long (ms) to wait for some after Discord ends that voice session before the
+    /// player is removed ([`crate::persist`]). 0: not such a player.
+    restored_voice_grace_ms: std::sync::atomic::AtomicU64,
 }
 
 struct PlayerInner {
@@ -241,6 +245,7 @@ impl Player {
             sponsor: Mutex::new(None),
             sponsor_generation: std::sync::atomic::AtomicU64::new(0),
             quiet_start: std::sync::atomic::AtomicBool::new(false),
+            restored_voice_grace_ms: std::sync::atomic::AtomicU64::new(0),
             inner: Mutex::new(PlayerInner {
                 engine: Some(engine),
                 current: None,
@@ -318,6 +323,8 @@ impl Player {
         if let Some(v) = &g.voice {
             // If the same voice info arrives again the connection is not rebuilt for nothing.
             if voice.as_ref() != Some(v) {
+                self.restored_voice_grace_ms
+                    .store(0, std::sync::atomic::Ordering::Relaxed);
                 engine.voice_info(
                     VoiceInfo {
                         guild_id: self.guild.to_string(),
@@ -495,6 +502,25 @@ impl Player {
     pub fn start_quietly(&self) {
         self.quiet_start
             .store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// The player plays on the voice info saved before a restart: if Discord ends that voice
+    /// session and no client sends new voice info within `grace`, the player is removed.
+    pub fn expect_new_voice(&self, grace: std::time::Duration) {
+        let ms = u64::try_from(grace.as_millis()).unwrap_or(u64::MAX).max(1);
+        self.restored_voice_grace_ms
+            .store(ms, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// [`Player::expect_new_voice`]'s grace while no client has sent voice info since.
+    pub fn restored_voice_grace(&self) -> Option<std::time::Duration> {
+        match self
+            .restored_voice_grace_ms
+            .load(std::sync::atomic::Ordering::Relaxed)
+        {
+            0 => None,
+            ms => Some(std::time::Duration::from_millis(ms)),
+        }
     }
 
     pub fn player_update(&self) -> String {

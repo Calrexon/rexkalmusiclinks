@@ -901,6 +901,16 @@ impl Session {
             while let Some(event) = rx.recv().await {
                 debug!(guild, ?event, "engine event");
                 counters.event(&event);
+                if let rl_player::PlayerEvent::VoiceClosed {
+                    code,
+                    by_remote: true,
+                    ..
+                } = &event
+                    && rl_player::waits_for_new_voice(*code)
+                    && let Some(grace) = p.restored_voice_grace()
+                {
+                    remove_if_voice_not_renewed(session.clone(), p.clone(), *code, grace);
+                }
                 let started = matches!(event, rl_player::PlayerEvent::TrackStarted);
                 // A restored track: it was counted before the restart.
                 let restored = started && p.starts_quietly();
@@ -955,6 +965,36 @@ impl Session {
         }
         (inner.resuming, inner.timeout_secs)
     }
+}
+
+/// A player restored after a restart lost the voice session it was saved with (Discord closed it
+/// with `code`, which the engine does not retry): unless a client sends new voice info within
+/// `grace`, it is removed. Otherwise it would stay silent, be saved and restored again at every
+/// restart, and hold one of the key's player slots (08.12.2026: 10 of 13 restored players, of
+/// guilds the bot had left long before).
+fn remove_if_voice_not_renewed(
+    session: Weak<Session>,
+    player: Arc<Player>,
+    code: u16,
+    grace: Duration,
+) {
+    tokio::spawn(async move {
+        tokio::time::sleep(grace).await;
+        let Some(s) = session.upgrade() else { return };
+        let same = s
+            .player(player.guild)
+            .is_some_and(|p| Arc::ptr_eq(&p, &player));
+        if same && player.restored_voice_grace().is_some() {
+            info!(
+                session = %s.id,
+                guild = player.guild,
+                code,
+                secs = grace.as_secs(),
+                "restored player removed: its voice session ended and no new voice info came"
+            );
+            s.remove_player(player.guild);
+        }
+    });
 }
 
 #[cfg(test)]

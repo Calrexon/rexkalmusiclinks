@@ -101,7 +101,8 @@ pub(crate) fn take(path: &Path) -> Option<Value> {
 }
 
 /// Brings the saved sessions and players back. Returns (sessions, players) restored.
-pub(crate) fn restore(state: &Arc<State>, v: &Value) -> (usize, usize) {
+/// `grace`: how long a player whose saved voice session Discord ends waits for new voice info.
+pub(crate) fn restore(state: &Arc<State>, v: &Value, grace: Duration) -> (usize, usize) {
     let (mut sessions, mut players) = (0, 0);
     for s in v["sessions"].as_array().into_iter().flatten() {
         let (Some(id), Some(user)) = (
@@ -125,7 +126,7 @@ pub(crate) fn restore(state: &Arc<State>, v: &Value) -> (usize, usize) {
         };
         sessions += 1;
         for p in s["players"].as_array().into_iter().flatten() {
-            match restore_player(state, &caller, &session, p) {
+            match restore_player(state, &caller, &session, p, grace) {
                 Ok(()) => players += 1,
                 Err(e) => warn!(session = id, guild = %p["guild"], "player not restored: {e}"),
             }
@@ -139,6 +140,7 @@ fn restore_player(
     caller: &crate::auth::Caller,
     session: &Arc<crate::session::Session>,
     p: &Value,
+    grace: Duration,
 ) -> Result<(), String> {
     let guild = p["guild"]
         .as_str()
@@ -162,6 +164,10 @@ fn restore_player(
         // A player that could not be brought back is not left behind empty (it would hold one
         // of the key's player slots and answer GETs with nothing playing).
         session.remove_player(guild);
+    } else if let Some(player) = session.player(guild) {
+        // Set after the saved voice info went in (new voice info clears it). If Discord already
+        // closed that voice session meanwhile, the check after `grace` still finds it set.
+        player.expect_new_voice(grace);
     }
     restored
 }

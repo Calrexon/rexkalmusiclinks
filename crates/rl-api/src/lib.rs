@@ -92,6 +92,9 @@ pub struct Config {
     pub revoke_sweep: Duration,
     /// Players survive a restart: their state is kept in this file ([`persist`]). `None`: off.
     pub state_file: Option<std::path::PathBuf>,
+    /// A restored player whose saved voice session Discord ends is removed when no client sends
+    /// new voice info within this time (60 s; shorter in tests).
+    pub restored_voice_grace: Duration,
     /// Local files (Lavalink's `local` source) in one folder; `None`: off (paths load as empty).
     pub local: Option<rl_youtube::download::Downloader>,
     /// Which `encoded` codes are given out: `RL1` (default) or Lavalink's.
@@ -120,6 +123,7 @@ impl Config {
             sponsorblock: None,
             revoke_sweep: Duration::from_secs(15),
             state_file: None,
+            restored_voice_grace: Duration::from_secs(60),
             local: None,
             track_encoding: track::TrackEncoding::Rl1,
             ws_send_timeout: Duration::from_secs(15),
@@ -193,7 +197,7 @@ impl Server {
         state.ws_send_timeout = config.ws_send_timeout;
         let state = Arc::new(state);
         if let Some(saved) = config.state_file.as_deref().and_then(persist::take) {
-            let (sessions, players) = persist::restore(&state, &saved);
+            let (sessions, players) = persist::restore(&state, &saved, config.restored_voice_grace);
             info!(sessions, players, "restored after restart");
         }
         Ok(Server {

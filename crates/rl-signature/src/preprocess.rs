@@ -6,7 +6,8 @@
 //! (<https://github.com/yt-dlp/ejs>, commit `cd4e87f`, 13.03.2026):
 //! `src/yt/solver/solvers.ts` (`preprocessPlayer`, `modifyPlayer`, `getSolutions`, `makeSolver`,
 //! `multiTry`), `src/yt/solver/nsig.ts` (`extract`, `createSolver`), `src/yt/solver/setup.ts` and
-//! `src/utils.ts` (`matchesStructure`). ejs is in the public domain under **The Unlicense**; we
+//! `src/utils.ts` (`matchesStructure`); `findPrototypeHelpers` and the newer `setup.ts` from ejs
+//! main (08.12.2026). ejs is in the public domain under **The Unlicense**; we
 //! wrote the code, and the JS templates (environment shim, solver wrappers) are kept behaving the
 //! same as in ejs so they give the same result. When YouTube changes the script and ejs is
 //! updated, the change is ported here.
@@ -38,9 +39,8 @@ pub struct Preprocessed {
 const SETUP: &str = r#"if (typeof globalThis.XMLHttpRequest === "undefined") {
     globalThis.XMLHttpRequest = { prototype: {} };
 }
-const window = Object.create(null);
 if (typeof URL === "undefined") {
-    window.location = {
+    globalThis.location = {
         hash: "",
         host: "www.youtube.com",
         hostname: "www.youtube.com",
@@ -54,7 +54,7 @@ if (typeof URL === "undefined") {
         username: "",
     };
 } else {
-    window.location = new URL("https://www.youtube.com/watch?v=yt-dlp-wins");
+    globalThis.location = new URL("https://www.youtube.com/watch?v=yt-dlp-wins");
 }
 if (typeof globalThis.document === "undefined") {
     globalThis.document = Object.create(null);
@@ -65,6 +65,10 @@ if (typeof globalThis.navigator === "undefined") {
 if (typeof globalThis.self === "undefined") {
     globalThis.self = globalThis;
 }
+if (typeof globalThis.window === "undefined") {
+    globalThis.window = globalThis;
+}
+globalThis.window.location = globalThis.location;
 "#;
 
 /// ejs `nsig.ts` `createSolver`: the candidate function builds a URL object (`s` = signature),
@@ -142,6 +146,7 @@ pub fn preprocess(script: &str) -> Result<Preprocessed, String> {
         return Err(format!("could not parse player script: {first}"));
     }
     let body = wrapper_body(&result.program.body)?;
+    let helpers = prototype_helpers(&body.statements);
     let mut skipped = Vec::<Span>::new();
     let mut candidates = Vec::new();
     let mut statements = body.statements.iter();
@@ -152,7 +157,7 @@ pub fn preprocess(script: &str) -> Result<Preprocessed, String> {
         }
     }
     for statement in statements {
-        if !keep(statement) {
+        if !keep(statement, &helpers) {
             skipped.push(statement.span());
             continue;
         }
@@ -220,21 +225,104 @@ fn wrapper_body<'a, 'b>(body: &'b [Statement<'a>]) -> Result<&'b FunctionBody<'a
     }
 }
 
-/// ejs `modifyPlayer` filter: of the expression statements only assignments and literals remain.
-fn keep(c: &Statement) -> bool {
+/// ejs `modifyPlayer` filter: of the expression statements only assignments, literals and calls of
+/// a prototype helper ([`prototype_helpers`]) remain.
+fn keep(c: &Statement, helpers: &[Path]) -> bool {
     match c {
-        Statement::ExpressionStatement(e) => matches!(
-            e.expression,
-            Expression::AssignmentExpression(_)
-                | Expression::StringLiteral(_)
-                | Expression::NumericLiteral(_)
-                | Expression::BooleanLiteral(_)
-                | Expression::NullLiteral(_)
-                | Expression::RegExpLiteral(_)
-                | Expression::BigIntLiteral(_)
-        ),
+        Statement::ExpressionStatement(e) => match &e.expression {
+            Expression::CallExpression(call) => helpers.iter().any(|h| h.matches(&call.callee)),
+            other => matches!(
+                other,
+                Expression::AssignmentExpression(_)
+                    | Expression::StringLiteral(_)
+                    | Expression::NumericLiteral(_)
+                    | Expression::BooleanLiteral(_)
+                    | Expression::NullLiteral(_)
+                    | Expression::RegExpLiteral(_)
+                    | Expression::BigIntLiteral(_)
+            ),
+        },
         _ => true,
     }
+}
+
+/// A function's name as an identifier or a chain of `.name` member accesses (`g.y`).
+#[derive(Debug, PartialEq)]
+enum Path {
+    Identifier(String),
+    Member(Box<Path>, String),
+}
+
+impl Path {
+    fn of_expression(e: &Expression) -> Option<Path> {
+        match e {
+            Expression::Identifier(i) => Some(Path::Identifier(i.name.to_string())),
+            Expression::StaticMemberExpression(m) => Some(Path::Member(
+                Box::new(Path::of_expression(&m.object)?),
+                m.property.name.to_string(),
+            )),
+            _ => None,
+        }
+    }
+
+    fn of_target(t: &AssignmentTarget) -> Option<Path> {
+        match t {
+            AssignmentTarget::AssignmentTargetIdentifier(i) => {
+                Some(Path::Identifier(i.name.to_string()))
+            }
+            AssignmentTarget::StaticMemberExpression(m) => Some(Path::Member(
+                Box::new(Path::of_expression(&m.object)?),
+                m.property.name.to_string(),
+            )),
+            _ => None,
+        }
+    }
+
+    /// ejs `matchesStructure` against the helper's identifier: the same names, ignoring
+    /// `optional`.
+    fn matches(&self, e: &Expression) -> bool {
+        match (self, e) {
+            (Path::Identifier(n), Expression::Identifier(i)) => i.name.as_str() == n,
+            (Path::Member(o, n), Expression::StaticMemberExpression(m)) => {
+                m.property.name.as_str() == n && o.matches(&m.object)
+            }
+            _ => false,
+        }
+    }
+}
+
+/// ejs `findPrototypeHelpers`: functions assigned at the top (`g.y = function(a, b){…}`) with a
+/// direct `X.prototype = …` statement, i.e. the inheritance helpers. Calls to them set up the
+/// classes that top-level code instantiates (player 4478f82b, 08.12.2026: `var szb = new iD`), so
+/// they are kept.
+fn prototype_helpers(statements: &[Statement]) -> Vec<Path> {
+    statements
+        .iter()
+        .filter_map(|c| {
+            let Statement::ExpressionStatement(e) = c else {
+                return None;
+            };
+            let Expression::AssignmentExpression(a) = &e.expression else {
+                return None;
+            };
+            let Expression::FunctionExpression(f) = &a.right else {
+                return None;
+            };
+            let sets_prototype = f.body.as_deref()?.statements.iter().any(|line| {
+                let Statement::ExpressionStatement(e) = line else {
+                    return false;
+                };
+                matches!(&e.expression, Expression::AssignmentExpression(x)
+                    if matches!(&x.left, AssignmentTarget::StaticMemberExpression(m)
+                        if m.property.name == "prototype"))
+            });
+            if sets_prototype {
+                Path::of_target(&a.left)
+            } else {
+                None
+            }
+        })
+        .collect()
 }
 
 /// ejs `nsig.ts` `extract`: if the statement defines a function and one of the direct statements
@@ -354,6 +442,25 @@ var Z=function(){Q.x("alr","yes")},Y=5;
         assert!(o.code.contains("\"plain\";"));
         assert!(o.code.contains("_result.sig ="));
         assert!(o.code.trim_end().ends_with("})(_yt_player);"));
+    }
+
+    #[test]
+    fn calls_of_prototype_helpers_are_kept() {
+        let script = r#"var _yt_player={};(function(g){var window=this;
+g.y=function(a,b){function c(){}c.prototype=b.prototype;a.prototype=new c};
+var h=function(a){a.x=1};
+g.Q=function(){};g.Q.prototype.on=function(){return 1};
+var iD=function(){};
+g.y(iD,g.Q);
+h(iD);
+g.z(iD);
+var szb=new iD;
+var Z=function(){Q.x("alr","yes")};
+})(_yt_player);"#;
+        let o = preprocess(script).unwrap();
+        assert!(o.code.contains("g.y(iD,g.Q);"), "{}", o.code);
+        assert!(!o.code.contains("h(iD);"));
+        assert!(!o.code.contains("g.z(iD);"));
     }
 
     #[test]

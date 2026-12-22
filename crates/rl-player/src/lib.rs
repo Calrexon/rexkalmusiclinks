@@ -24,6 +24,14 @@ mod task;
 
 pub use rl_voice::VoiceInfo;
 
+/// Whether a voice connection that Discord closed with `code` stays closed until the bot sends new
+/// voice info: the engine opens it again by itself only after 4015, an undocumented code or a drop
+/// without a code.
+pub fn waits_for_new_voice(code: u16) -> bool {
+    use rl_voice::close_code::{Action, interpret};
+    !matches!(interpret(code).1, Action::Resume | Action::Unknown)
+}
+
 use engine::InternalSource;
 use task::{Command, SharedState, Task};
 

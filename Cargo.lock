@@ -2613,7 +2613,7 @@ dependencies = [
 
 [[package]]
 name = "rezaletlink"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "rl-api",
@@ -2655,7 +2655,7 @@ dependencies = [
 
 [[package]]
 name = "rl-api"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "bytes",
@@ -2678,7 +2678,7 @@ dependencies = [
 
 [[package]]
 name = "rl-dave"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "aes-gcm",
  "davey",
@@ -2692,7 +2692,7 @@ dependencies = [
 
 [[package]]
 name = "rl-media"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "cc",
  "opus",
@@ -2703,7 +2703,7 @@ dependencies = [
 
 [[package]]
 name = "rl-player"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "hyper",
  "opus",
@@ -2721,7 +2721,7 @@ dependencies = [
 
 [[package]]
 name = "rl-plugins"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "hyper",
@@ -2734,7 +2734,7 @@ dependencies = [
 
 [[package]]
 name = "rl-sender"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "libc",
  "windows-sys 0.61.2",
@@ -2742,7 +2742,7 @@ dependencies = [
 
 [[package]]
 name = "rl-signature"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "oxc_allocator",
  "oxc_ast",
@@ -2755,7 +2755,7 @@ dependencies = [
 
 [[package]]
 name = "rl-sources"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "hyper",
  "rl-youtube",
@@ -2767,7 +2767,7 @@ dependencies = [
 
 [[package]]
 name = "rl-tools"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "anyhow",
  "bytes",
@@ -2798,7 +2798,7 @@ dependencies = [
 
 [[package]]
 name = "rl-voice"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -2812,7 +2812,7 @@ dependencies = [
 
 [[package]]
 name = "rl-youtube"
-version = "1.7.0"
+version = "1.7.1"
 dependencies = [
  "bytes",
  "flate2",

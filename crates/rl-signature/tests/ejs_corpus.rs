@@ -4,7 +4,7 @@
 //! The player files are not in the repository: `records/player-scripts/<id>-<variant>` (not in git).
 //! To download (PowerShell, at the repository root):
 //! ```text
-//! foreach ($k in 'edc3ba07','316b61b4','74edf1a3','901741ab','e7573094') {
+//! foreach ($k in 'edc3ba07','316b61b4','74edf1a3','901741ab','e7573094','a8a2a618','3661b2b3') {
 //!   foreach ($t in @{main='player_ias.vflset/en_US/base.js'; tcc='player_ias_tcc.vflset/en_US/base.js';
 //!     tce='player_ias_tce.vflset/en_US/base.js'; es6='player_es6.vflset/en_US/base.js';
 //!     tv='tv-player-ias.vflset/tv-player-ias.js'; tv_es6='tv-player-es6.vflset/tv-player-es6.js';
@@ -31,6 +31,9 @@ struct Case {
 }
 
 const SIG_INPUT: &str = "NJAJEij0EwRgIhAI0KExTgjfPk-MPM9MAdzyyPRt=BM8-XO5tm5hlMCSVpAiEAv7eP3CURqZNSPow8BXXAoazVoXgeMP7gH9BdylHCwgw=gwzz";
+
+/// ejs's newer sig input: the bytes 0x00..0x6A.
+const BYTES_INPUT: &str = "\x00\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0A\x0B\x0C\x0D\x0E\x0F\x10\x11\x12\x13\x14\x15\x16\x17\x18\x19\x1A\x1B\x1C\x1D\x1E\x1F\x20\x21\x22\x23\x24\x25\x26\x27\x28\x29\x2A\x2B\x2C\x2D\x2E\x2F\x30\x31\x32\x33\x34\x35\x36\x37\x38\x39\x3A\x3B\x3C\x3D\x3E\x3F\x40\x41\x42\x43\x44\x45\x46\x47\x48\x49\x4A\x4B\x4C\x4D\x4E\x4F\x50\x51\x52\x53\x54\x55\x56\x57\x58\x59\x5A\x5B\x5C\x5D\x5E\x5F\x60\x61\x62\x63\x64\x65\x66\x67\x68\x69\x6A";
 
 const CORPUS: &[Case] = &[
     Case {
@@ -86,6 +89,28 @@ const CORPUS: &[Case] = &[
         sig: &[(
             SIG_INPUT,
             "yEij0EwRgIhAI0KExTgjfPk-MPM9MAdzyNPRt=BM8-XO5tm5hlMCSVNAiEAvpeP3CURqZJSPow8BXXAoazVoXgeMP7gH9BdylHCwgw=g",
+        )],
+    },
+    // ejs commit 5af8de3 (05.12.2026), regular variants. Its top-level code instantiates a class
+    // whose prototype an inheritance helper call sets up (see `preprocess::prototype_helpers`).
+    Case {
+        player: "a8a2a618",
+        sts: 20789,
+        n: &[("rYKKd90cGmViBQaX", "xDNSyvZQDCkp")],
+        sig: &[(
+            BYTES_INPUT,
+            "\x67\x66\x65\x64\x63\x62\x61\x60\x5F\x5E\x5D\x5C\x5B\x5A\x59\x58\x57\x56\x55\x54\x53\x52\x51\x50\x4F\x4E\x4D\x4C\x4B\x4A\x49\x48\x47\x46\x45\x44\x43\x42\x41\x40\x3F\x3E\x3D\x3C\x3B\x3A\x39\x38\x37\x36\x35\x34\x33\x32\x31\x30\x2F\x2E\x2D\x2C\x2B\x2A\x29\x28\x27\x26\x25\x24\x23\x22\x21\x20\x1F\x1E\x1D\x1C\x1B\x1A\x19\x18\x17\x16\x15\x14\x13\x12\x11\x10\x0F\x00\x0D\x0C\x0B\x0A\x09\x08\x07\x06\x05\x04\x03\x02\x01\x0E",
+        )],
+    },
+    // ejs commit 5af8de3 (05.12.2026), regular variants. Its top-level code instantiates a class
+    // whose prototype an inheritance helper call sets up (see `preprocess::prototype_helpers`).
+    Case {
+        player: "3661b2b3",
+        sts: 20790,
+        n: &[("rYKKd90cGmViBQaX", "tgcTVQWa8TJ")],
+        sig: &[(
+            BYTES_INPUT,
+            "\x69\x68\x67\x66\x65\x64\x63\x62\x61\x60\x5F\x5E\x5D\x5C\x5B\x5A\x59\x58\x57\x56\x55\x54\x53\x52\x51\x50\x4F\x4E\x4D\x4C\x4B\x4A\x49\x48\x47\x46\x45\x44\x43\x42\x41\x40\x3F\x3E\x3D\x02\x3B\x3A\x39\x38\x37\x36\x35\x34\x33\x32\x31\x30\x2F\x2E\x2D\x2C\x2B\x2A\x29\x28\x27\x26\x25\x24\x23\x22\x21\x20\x1F\x1E\x1D\x1C\x1B\x1A\x19\x18\x17\x16\x15\x14\x13\x12\x11\x10\x0F\x0E\x0D\x0C\x0B\x0A\x09\x08\x07\x06\x05",
         )],
     },
 ];
