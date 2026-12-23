@@ -167,6 +167,9 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           files: ${{ env.FILES }}
+          # An existing draft for this tag is published instead of left as a draft.
+          draft: false
+          prerelease: false
 
   # Hashes for the raw binaries downloaded by index.js.
   checksums:
