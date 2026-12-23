@@ -118,9 +118,7 @@ fn logs_json(after: Option<u64>, limit: usize) -> Value {
         Some(after) => store.entries.iter().filter(|e| e.seq > after).collect(),
         None => store.entries.iter().collect(),
     };
-    if after.is_none() && entries.len() > limit {
-        entries.drain(..entries.len() - limit);
-    } else if after.is_some() && entries.len() > limit {
+    if entries.len() > limit {
         entries.drain(..entries.len() - limit);
     }
     let logs: Vec<Value> = entries

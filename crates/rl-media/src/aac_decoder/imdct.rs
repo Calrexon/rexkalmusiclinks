@@ -53,8 +53,7 @@ impl Fft {
     }
 
     fn apply(&self, x: &mut [C]) {
-        for i in 0..self.n {
-            let j = self.bit_reverse[i];
+        for (i, &j) in self.bit_reverse.iter().enumerate() {
             if i < j {
                 x.swap(i, j);
             }

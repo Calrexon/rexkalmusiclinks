@@ -76,14 +76,13 @@ pub fn read_side_info(b: &[u8], channels: usize) -> Result<SideInfo, String> {
         ..Default::default()
     };
     r.skip(if channels == 1 { 5 } else { 3 })?;
-    for ch in 0..channels {
-        for band in 0..4 {
-            s.scfsi[ch][band] = r.bit()?;
+    for row in s.scfsi.iter_mut().take(channels) {
+        for cell in row.iter_mut() {
+            *cell = r.bit()?;
         }
     }
-    for gr in 0..2 {
-        for ch in 0..channels {
-            let g = &mut s.granules[gr][ch];
+    for granule in s.granules.iter_mut() {
+        for g in granule.iter_mut().take(channels) {
             g.part2_3_length = r.read(12)? as usize;
             g.big_values = r.read(9)? as usize;
             if g.big_values > LINES / 2 {
@@ -98,17 +97,17 @@ pub fn read_side_info(b: &[u8], channels: usize) -> Result<SideInfo, String> {
                     return Err("MP3: window switching with block type 0".into());
                 }
                 g.mixed = r.bit()?;
-                for i in 0..2 {
-                    g.table_select[i] = r.read(5)? as usize;
+                for slot in g.table_select.iter_mut().take(2) {
+                    *slot = r.read(5)? as usize;
                 }
-                for i in 0..3 {
-                    g.subblock_gain[i] = r.read(3)? as i32;
+                for slot in g.subblock_gain.iter_mut() {
+                    *slot = r.read(3)? as i32;
                 }
                 g.region0_count = if g.block_type == 2 && !g.mixed { 8 } else { 7 };
                 g.region1_count = 36;
             } else {
-                for i in 0..3 {
-                    g.table_select[i] = r.read(5)? as usize;
+                for slot in g.table_select.iter_mut() {
+                    *slot = r.read(5)? as usize;
                 }
                 g.region0_count = r.read(4)? as usize;
                 g.region1_count = r.read(3)? as usize;
@@ -142,17 +141,23 @@ pub fn read_scalefactors(
     let mut s = Scalefactors::default();
     if g.short() {
         let first_short = if g.mixed {
-            for sfb in 0..8 {
-                s.long[sfb] = r.read(slen1)? as u8;
+            for slot in s.long.iter_mut().take(8) {
+                *slot = r.read(slen1)? as u8;
             }
             3
         } else {
             0
         };
-        for sfb in first_short..12 {
+        for (sfb, window) in s
+            .short
+            .iter_mut()
+            .enumerate()
+            .skip(first_short)
+            .take(12 - first_short)
+        {
             let n = if sfb < 6 { slen1 } else { slen2 };
-            for w in 0..3 {
-                s.short[sfb][w] = r.read(n)? as u8;
+            for slot in window.iter_mut() {
+                *slot = r.read(n)? as u8;
             }
         }
     } else {

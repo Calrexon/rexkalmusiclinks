@@ -297,8 +297,8 @@ impl SbrDecoder {
                 for p in 0..self.n[res] {
                     let mut s = 0f32;
                     let denom = len * (table[p + 1] - table[p]) as i32;
-                    for k in table[p]..table[p + 1] {
-                        s += sum_squares(&self.x_high[k][ilb..iub]);
+                    for row in &self.x_high[table[p]..table[p + 1]] {
+                        s += sum_squares(&row[ilb..iub]);
                     }
                     s /= denom as f32;
                     for k in table[p]..table[p + 1] {

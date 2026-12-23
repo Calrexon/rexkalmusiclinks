@@ -406,8 +406,8 @@ fn read_dtdf(k: &mut Channel, b: &mut BitReader) -> AacResult<()> {
 
 fn read_invf(k: &mut Channel, b: &mut BitReader, n_q: usize) -> AacResult<()> {
     k.invf[1] = k.invf[0];
-    for i in 0..n_q {
-        k.invf[0][i] = b.read(2)? as u8;
+    for slot in k.invf[0].iter_mut().take(n_q) {
+        *slot = b.read(2)? as u8;
     }
     Ok(())
 }
@@ -415,8 +415,8 @@ fn read_invf(k: &mut Channel, b: &mut BitReader, n_q: usize) -> AacResult<()> {
 fn read_harmonic(k: &mut Channel, b: &mut BitReader, n_high: usize) -> AacResult<()> {
     k.has_harmonic = b.bit()?;
     if k.has_harmonic {
-        for i in 0..n_high {
-            k.harmonic[i] = b.read(1)? as u8;
+        for slot in k.harmonic.iter_mut().take(n_high) {
+            *slot = b.read(1)? as u8;
         }
     }
     Ok(())
