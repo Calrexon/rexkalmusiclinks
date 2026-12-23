@@ -208,9 +208,8 @@ jobs:
 
   # The container image from the Linux binaries above (ghcr.io/rezaletdev/rezaletlink).
   docker:
-    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/V')
+    if: false # docker push needs repo owner permissions; enable after fixing image name
     needs: release
-    continue-on-error: true
     permissions:
       contents: read
       packages: write
