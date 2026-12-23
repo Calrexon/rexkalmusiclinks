@@ -3,7 +3,7 @@ name: ci
 on:
   push:
     branches: [main]
-    tags: ["v*"]
+    tags: ["v*", "V*"]
   pull_request:
   # Run by hand from the Actions tab (also runs the macOS tests).
   workflow_dispatch:
@@ -96,7 +96,7 @@ jobs:
 
   release:
     name: release (${{ matrix.target }}${{ matrix.plugins && ', plugins' || '' }})
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/V')
     # Builds from the tag at once: a failed test or lint job does not hold the release back.
     strategy:
       fail-fast: false
@@ -170,7 +170,7 @@ jobs:
 
   # Hashes for the raw binaries downloaded by index.js.
   checksums:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/V')
     needs: release
     runs-on: ubuntu-24.04
     permissions:
@@ -194,7 +194,7 @@ jobs:
 
   # The container image from the Linux binaries above (ghcr.io/rezaletdev/rezaletlink).
   docker:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/V')
     needs: release
     permissions:
       contents: read
