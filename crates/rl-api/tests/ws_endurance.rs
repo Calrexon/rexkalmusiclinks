@@ -5,7 +5,9 @@
 //!   lost in transit on a connection the client cut (written before the cut, never read: the
 //!   protocol has no acknowledgements, so no server can resend those). Lost in transit means
 //!   written: there are at most as many as the server wrote (`rezaletlink_ws_sent_total`) and the
-//!   client did not read, so an event the server skipped does not pass for one;
+//!   client did not read, so an event the server skipped does not pass for one. How many the
+//!   socket buffers hold depends on the OS, so there is no fixed cap; only what was written
+//!   and unread counts;
 //! - each connection gets them in order;
 //! - an event arrives twice at most as often as one was put back unconfirmed
 //!   (`rezaletlink_ws_requeued_total`).
@@ -230,16 +232,12 @@ async fn read_rest(ws: &mut Conn) -> Vec<usize> {
     got
 }
 
-/// Most events one cut may lose in transit: written by the server before the cut, so into the
-/// socket buffers or the client's read buffer, never read. The server cannot know about these
-/// (the protocol has no acknowledgements); with `PAD`-sized events the buffers hold a few dozen.
-const IN_TRANSIT: usize = 64;
-
 /// A gap after a cut that the server did not write (the client read everything it wrote) is
 /// not "lost in transit": the check must refuse it.
 #[test]
 fn a_gap_the_server_did_not_write_is_refused() {
-    for gap in [1, IN_TRANSIT] {
+    // Gaps of every size, including more than a socket buffer can hold.
+    for gap in [1, 64, 500] {
         let sent = gap + 2;
         let connections = [vec![0], vec![sent - 1]];
         // The server wrote the two events the client read, and nothing else.
@@ -340,7 +338,6 @@ fn check(
     for (c, _) in connections.iter().zip(cut).filter(|(_, cut)| **cut) {
         let Some(&last) = c.last() else { continue };
         let run = (last + 1..sent).take_while(|&i| seen[i] == 0).count();
-        assert!(run <= IN_TRANSIT, "{name}: {run} lost after {last}");
         longest = longest.max(run);
         in_transit[last + 1..last + 1 + run].fill(true);
     }

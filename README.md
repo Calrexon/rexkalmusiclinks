@@ -1,6 +1,6 @@
 # RezaletLink (Spotify without Premium)
 
-> **Original project: https://rezaletlink.com** (`https://github.com/rezaletdev/rezaletlink`),
+> **Original project: https://rezaletlink.com**
 > licensed under AGPL-3.0-only.
 > This fork changes Spotify so `spsearch:` and Spotify links work without a Premium
 > account: `spotify_web = true` uses public embed pages plus the anonymous Spotify web-player
@@ -10,16 +10,16 @@
 A single-binary audio server, **Lavalink v4 compatible**. Your bot keeps its Lavalink client
 library and node settings; only the server behind the host and port changes.
 
-## Easiest start: `node index.js`
+## Easiest start: `node/bun index.js`
 
-Requires Node.js (no `npm install`, no `chmod`, no build):
+Requires Node.js or Bun (no `npm install`, no `chmod`, no build):
 
 1. Copy these two files into an empty folder: [`index.js`](index.js) and
    [`rezaletlink.toml`](rezaletlink.toml).
 2. Run:
 
    ```bash
-   node index.js
+   node/bun index.js
    ```
 
 `index.js` downloads the SHA-256-verified binary for this OS/arch from GitHub Releases
