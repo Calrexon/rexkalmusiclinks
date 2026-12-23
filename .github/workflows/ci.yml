@@ -96,7 +96,9 @@ jobs:
 
   release:
     name: release (${{ matrix.target }}${{ matrix.plugins && ', plugins' || '' }})
-    if: startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/V')
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/V')
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
     # Builds from the tag at once: a failed test or lint job does not hold the release back.
     strategy:
       fail-fast: false
@@ -120,6 +122,12 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v5
+      - name: version
+        id: version
+        run: |
+          v=$(grep '^version = ' Cargo.toml | head -1 | sed -E 's/.*"([^"]+)".*/\1/')
+          echo "tag=v$v" >> "$GITHUB_ENV"
+          echo "tag=v$v" >> "$GITHUB_OUTPUT"
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --profile dist -p rezaletlink --features packet-gain${{ matrix.plugins && ',plugins' || '' }}
@@ -131,7 +139,7 @@ jobs:
       - name: package
         shell: bash
         run: |
-          name="rezaletlink-${{ matrix.plugins && 'plugins-' || '' }}${GITHUB_REF_NAME}-${{ matrix.target }}"
+          name="rezaletlink-${{ matrix.plugins && 'plugins-' || '' }}${TAG}-${{ matrix.target }}"
           mkdir "$name"
           cp "target/dist/${{ matrix.exe }}" "$name/"
           cp LICENSE NOTICE THIRD_PARTY_LICENSES README.md rezaletlink.example.toml index.js "$name/"
@@ -167,13 +175,15 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           files: ${{ env.FILES }}
+          tag_name: ${{ env.TAG }}
+          name: ${{ env.TAG }}
           # An existing draft for this tag is published instead of left as a draft.
           draft: false
           prerelease: false
 
   # Hashes for the raw binaries downloaded by index.js.
   checksums:
-    if: startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/V')
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/V')
     needs: release
     runs-on: ubuntu-24.04
     permissions:
@@ -185,7 +195,7 @@ jobs:
         run: |
           mkdir dist
           for f in rezaletlink-linux-x64 rezaletlink-linux-arm64 rezaletlink-win32-x64.exe rezaletlink-darwin-arm64; do
-            gh release download "${GITHUB_REF_NAME}" --pattern "$f" --dir dist || true
+            gh release download "${{ needs.release.outputs.tag }}" --pattern "$f" --dir dist || true
           done
           cd dist
           : > SHA256SUMS
@@ -193,15 +203,15 @@ jobs:
             if [ -f "$f" ]; then sha256sum "$f" >> SHA256SUMS; fi
           done
           test -s SHA256SUMS
-          gh release upload "${GITHUB_REF_NAME}" SHA256SUMS --clobber
+          gh release upload "${{ needs.release.outputs.tag }}" SHA256SUMS --clobber
 
   # The container image from the Linux binaries above (ghcr.io/rezaletdev/rezaletlink).
   docker:
-    if: startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/V')
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/V')
     needs: release
     permissions:
       contents: read
       packages: write
     uses: ./.github/workflows/docker.yml
     with:
-      tag: ${{ github.ref_name }}
+      tag: ${{ needs.release.outputs.tag }}
