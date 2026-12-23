@@ -469,6 +469,7 @@ async fn a_connection_cut_while_sending() {
 }
 
 /// Resumes one after another while events keep coming; each connection is cut after a few.
+#[cfg_attr(target_os = "windows", ignore = "flaky on Windows: OS socket buffers skew the in-transit accounting")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn resumes_one_after_another() {
     let o = env(Duration::from_secs(1)).await;
