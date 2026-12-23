@@ -108,13 +108,11 @@ jobs:
           - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu, exe: rezaletlink, asset: rezaletlink-linux-x64 }
           - { os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu, exe: rezaletlink, asset: rezaletlink-linux-arm64 }
           - { os: windows-2022, target: x86_64-pc-windows-msvc, exe: rezaletlink.exe, asset: rezaletlink-win32-x64.exe }
-          - { os: macos-15, target: aarch64-apple-darwin, exe: rezaletlink, optional: true, asset: rezaletlink-darwin-arm64 }
           # The same with source plugin support (`rezaletlink-plugins-<tag>-<target>`): about
           # twice the size, so a build of its own.
           - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu, exe: rezaletlink, plugins: true }
           - { os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu, exe: rezaletlink, plugins: true }
           - { os: windows-2022, target: x86_64-pc-windows-msvc, exe: rezaletlink.exe, plugins: true }
-          - { os: macos-15, target: aarch64-apple-darwin, exe: rezaletlink, plugins: true, optional: true }
     runs-on: ${{ matrix.os }}
     # Each archive is uploaded by its own job: a missing macOS runner does not stop the others.
     continue-on-error: ${{ matrix.optional == true }}
@@ -184,8 +182,9 @@ jobs:
 
   # Hashes for the raw binaries downloaded by index.js.
   checksums:
-    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/V')
+    if: always() && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/V'))
     needs: release
+
     runs-on: ubuntu-24.04
     permissions:
       contents: write
