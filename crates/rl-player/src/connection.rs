@@ -33,10 +33,19 @@ pub(crate) enum InternalEvent {
     VoiceEnded {
         generation: u64,
         result: Result<Close, String>,
+        /// It could not be opened because the endpoint's host name does not resolve
+        /// ([`rl_voice::connection::HostNotFound`]).
+        host_not_found: bool,
     },
     /// Time to open the voice connection again after it dropped ([`crate::task`]); `generation`:
     /// the connection that dropped (a newer one from the bot cancels it).
     Reconnect { generation: u64 },
+    /// Whether host names resolve at all, asked before giving up on the dropped connection
+    /// `generation` whose endpoint's host name did not resolve ([`crate::task`]).
+    EndpointChecked {
+        generation: u64,
+        resolver_works: bool,
+    },
     /// The track source was resolved.
     Resolved {
         generation: u64,
@@ -173,9 +182,17 @@ impl Connection {
                 let result = rl_voice::run(&info, config, stop_rx, outgoing_rx, move |event| {
                     let _ = internal2.send(InternalEvent::Voice { generation, event });
                 })
-                .await
-                .map_err(|e| format!("{e:#}"));
-                let _ = internal.send(InternalEvent::VoiceEnded { generation, result });
+                .await;
+                // Read before the error becomes text, which loses its type.
+                let host_not_found = result
+                    .as_ref()
+                    .is_err_and(rl_voice::connection::is_host_not_found);
+                let result = result.map_err(|e| format!("{e:#}"));
+                let _ = internal.send(InternalEvent::VoiceEnded {
+                    generation,
+                    result,
+                    host_not_found,
+                });
             }
             .instrument(span),
         );

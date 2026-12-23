@@ -5,6 +5,10 @@
 listen = "127.0.0.1:2333"
 password = "youshallnotpass"
 
+# Optional admin dashboard at http://<listen>/dashboard: live CPU, memory, players, recent tracks
+# and logs. Use a DIFFERENT password from the node password; only you should know it.
+# dashboard_password = "change-me-dashboard"
+
 # Spotify (optional): spotify_web = true enables links and `spsearch:` with no account and
 # no Premium (public embed pages + the anonymous web player). Client id/secret need a Premium
 # app owner since 2026; a token url or spotify_web beats them.
@@ -47,6 +51,9 @@ http = true            # other http(s) links: audio files (MP3, AAC, Ogg, FLAC, 
 # Send source requests (YouTube, Spotify, audio downloads…) through a proxy. Discord voice and
 # local addresses go directly.
 # proxy = "socks5://user:pass@127.0.0.1:1080"   # or http://… / socks5h://… (the proxy resolves names)
+# Or a fallback for YouTube audio only: tracks go directly first and through this proxy when
+# YouTube refuses the server's address (403, "confirm you're not a bot", 429). Same forms as proxy.
+# youtube_proxy = "socks5h://user:pass@127.0.0.1:1080"
 # Or send YouTube requests from addresses of an IP block routed to this server (like Lavalink's
 # route planner; Linux):
 # ip_block = "2001:db8:1234::/48"

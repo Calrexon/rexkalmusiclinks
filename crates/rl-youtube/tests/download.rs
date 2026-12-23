@@ -402,3 +402,129 @@ async fn redirected_connection_drops_and_resumes() {
         ]
     );
 }
+
+/// Downloads `v` from a server with behaviour `b`: (result, requests, time taken).
+async fn timed(v: &[u8], b: Behaviour, config: Config) -> (Result<Vec<u8>, String>, u64, Duration) {
+    let s = server(v.to_vec(), b).await;
+    let t = std::time::Instant::now();
+    let (result, requests) = download(&s.url, 0, config).await;
+    (result, requests, t.elapsed())
+}
+
+#[tokio::test]
+async fn too_many_requests_waits_longer_before_retrying() {
+    // Two 429s without Retry-After: each retry waits `busy_backoff` instead of 10/20 ms.
+    let v = data(25_000);
+    let (result, requests, took) = timed(
+        &v,
+        Behaviour {
+            busy: 2,
+            ..Default::default()
+        },
+        Config {
+            busy_backoff: Duration::from_millis(150),
+            ..config()
+        },
+    )
+    .await;
+    assert_eq!(result.unwrap(), v);
+    assert_eq!(requests, 2 + 3);
+    assert!(took >= Duration::from_millis(290), "{took:?}");
+    assert!(took < Duration::from_secs(5), "{took:?}");
+}
+
+#[tokio::test]
+async fn retry_after_is_followed_up_to_the_limit() {
+    // `Retry-After: 1` asks for a second; the limit is 300 ms.
+    let v = data(25_000);
+    let (result, requests, took) = timed(
+        &v,
+        Behaviour {
+            busy: 1,
+            busy_retry_after: Some(1),
+            ..Default::default()
+        },
+        Config {
+            busy_backoff: Duration::from_millis(50),
+            busy_backoff_max: Duration::from_millis(300),
+            ..config()
+        },
+    )
+    .await;
+    assert_eq!(result.unwrap(), v);
+    assert_eq!(requests, 1 + 3);
+    assert!(took >= Duration::from_millis(290), "{took:?}");
+    assert!(took < Duration::from_millis(900), "{took:?}");
+}
+
+#[tokio::test]
+async fn service_unavailable_waits_longer_too() {
+    let v = data(25_000);
+    let (result, _, took) = timed(
+        &v,
+        Behaviour {
+            busy: 1,
+            busy_status: 503,
+            ..Default::default()
+        },
+        Config {
+            busy_backoff: Duration::from_millis(200),
+            ..config()
+        },
+    )
+    .await;
+    assert_eq!(result.unwrap(), v);
+    assert!(took >= Duration::from_millis(190), "{took:?}");
+}
+
+#[tokio::test]
+async fn too_many_requests_gives_up_with_the_same_error() {
+    let (result, requests, _) = timed(
+        &data(1000),
+        Behaviour {
+            busy: usize::MAX,
+            ..Default::default()
+        },
+        Config {
+            busy_backoff: Duration::from_millis(20),
+            ..config()
+        },
+    )
+    .await;
+    let e = result.unwrap_err();
+    assert!(
+        e.contains("no progress in 4 attempts") && e.contains("429"),
+        "{e}"
+    );
+    assert_eq!(requests, 4);
+}
+
+#[tokio::test]
+async fn other_failures_keep_the_fast_backoff() {
+    // With the default 2 s `busy_backoff`: a 500 and a dropped connection still retry within
+    // 10/20/40 ms.
+    let (result, requests, took) = timed(
+        &data(1000),
+        Behaviour {
+            always_error: true,
+            ..Default::default()
+        },
+        config(),
+    )
+    .await;
+    assert!(result.unwrap_err().contains("500"));
+    assert_eq!(requests, 4);
+    assert!(took < Duration::from_millis(1500), "{took:?}");
+    let v = data(25_000);
+    let (result, _, took) = timed(
+        &v,
+        Behaviour {
+            drop_after_half: 2,
+            ..Default::default()
+        },
+        config(),
+    )
+    .await;
+    assert_eq!(result.unwrap(), v);
+    assert!(took < Duration::from_millis(1500), "{took:?}");
+}

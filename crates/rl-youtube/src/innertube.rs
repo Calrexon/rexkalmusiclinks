@@ -350,6 +350,17 @@ pub fn parse_player_response(raw: Value) -> PlayerResponse {
     }
 }
 
+/// The visitor id and its bookkeeping.
+#[derive(Debug, Default)]
+struct Session {
+    id: Option<String>,
+    /// Bumped when the id is forgotten ([`InnerTube::forget_visitor`]).
+    generation: u64,
+    /// Visitor requests finished, and the last one's error.
+    attempts: u64,
+    last_error: Option<String>,
+}
+
 #[derive(Clone)]
 pub struct InnerTube {
     http: Http,
@@ -357,10 +368,15 @@ pub struct InnerTube {
     /// to later requests as `X-Goog-Visitor-Id` and `context.client.visitorData`. Requests
     /// without it get stuck on "Sign in to confirm you're not a bot" with mobile clients (M6
     /// finding).
-    visitor: std::sync::Arc<std::sync::Mutex<Option<String>>>,
+    visitor: std::sync::Arc<std::sync::Mutex<Session>>,
+    /// Held while a visitor id is being asked for: concurrent callers wait for that one request
+    /// instead of each sending their own ([`InnerTube::ensure_visitor`]).
+    visitor_flight: std::sync::Arc<tokio::sync::Mutex<()>>,
     /// `false`: the visitor id is not added to requests (probe: are app clients better without
     /// it?).
     send_visitor: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// Tests: requests go to this origin (`http://127.0.0.1:port`) instead of YouTube's.
+    origin: Option<std::sync::Arc<str>>,
 }
 
 impl InnerTube {
@@ -368,8 +384,42 @@ impl InnerTube {
         InnerTube {
             http,
             visitor: Default::default(),
+            visitor_flight: Default::default(),
             send_visitor: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)),
+            origin: None,
         }
+    }
+
+    /// The same client on another HTTP client, with a visitor id of its own (a visitor id born
+    /// on one address is not used from another).
+    pub fn with_http(&self, http: Http) -> Self {
+        InnerTube {
+            http,
+            visitor: Default::default(),
+            visitor_flight: Default::default(),
+            send_visitor: self.send_visitor.clone(),
+            origin: self.origin.clone(),
+        }
+    }
+
+    /// For tests: send the requests to `origin` (`http://127.0.0.1:port`, a local fake server)
+    /// instead of www.youtube.com / music.youtube.com; the paths stay the same.
+    #[doc(hidden)]
+    pub fn with_origin(mut self, origin: &str) -> Self {
+        self.origin = Some(origin.trim_end_matches('/').into());
+        self
+    }
+
+    /// `url`, on the test origin if one is set.
+    fn at(&self, url: &str) -> String {
+        let Some(origin) = &self.origin else {
+            return url.to_owned();
+        };
+        let path = ["https://www.youtube.com", "https://music.youtube.com"]
+            .iter()
+            .find_map(|o| url.strip_prefix(o))
+            .unwrap_or(url);
+        format!("{origin}{path}")
     }
 
     pub fn http(&self) -> &Http {
@@ -381,41 +431,81 @@ impl InnerTube {
             .store(send, std::sync::atomic::Ordering::Relaxed);
     }
 
-    pub fn visitor(&self) -> Option<String> {
-        self.visitor.lock().ok().and_then(|z| z.clone())
+    fn session(&self) -> std::sync::MutexGuard<'_, Session> {
+        self.visitor.lock().unwrap_or_else(|p| p.into_inner())
     }
 
-    /// Obtains a visitor id with a WEB request if there is none.
+    pub fn visitor(&self) -> Option<String> {
+        self.session().id.clone()
+    }
+
+    /// Forgets the visitor id: the next request starts a new session (YouTube flagged this one).
+    /// Answers to requests sent with the old id do not bring it back.
+    pub fn forget_visitor(&self) {
+        let mut s = self.session();
+        s.id = None;
+        s.generation += 1;
+    }
+
+    /// Obtains a visitor id with a WEB request if there is none. Only one such request is out at
+    /// a time: callers arriving meanwhile wait for it and share its result.
     pub async fn ensure_visitor(&self) -> Result<String, String> {
         if let Some(z) = self.visitor() {
             return Ok(z);
         }
-        self.post(
-            Client::Web,
-            SEARCH,
-            json!({ "context": Client::Web.context(), "query": "music" }),
-        )
-        .await?;
-        self.visitor()
-            .ok_or_else(|| "no visitorData received".into())
+        let attempts = self.session().attempts;
+        let _flight = self.visitor_flight.lock().await;
+        {
+            let s = self.session();
+            if let Some(z) = &s.id {
+                return Ok(z.clone());
+            }
+            // The request this caller waited for has failed: its error, not another request.
+            if s.attempts != attempts {
+                return Err(s
+                    .last_error
+                    .clone()
+                    .unwrap_or_else(|| "no visitorData received".into()));
+            }
+        }
+        let r = self
+            .post(
+                Client::Web,
+                SEARCH,
+                json!({ "context": Client::Web.context(), "query": "music" }),
+            )
+            .await
+            .and_then(|_| {
+                self.visitor()
+                    .ok_or_else(|| "no visitorData received".to_owned())
+            });
+        let mut s = self.session();
+        s.attempts += 1;
+        s.last_error = r.as_ref().err().cloned();
+        r
     }
 
     async fn post(&self, client: Client, url: &str, mut body: Value) -> Result<Value, String> {
         let mut h = client.headers();
         // Search answers are up to 1.4 MB of JSON; compressed they are ~10 times smaller.
         h.push(("accept-encoding", "gzip".into()));
-        if let Some(z) = self
-            .visitor()
-            .filter(|_| self.send_visitor.load(std::sync::atomic::Ordering::Relaxed))
+        let (visitor, generation) = {
+            let s = self.session();
+            (s.id.clone(), s.generation)
+        };
+        if let Some(z) =
+            visitor.filter(|_| self.send_visitor.load(std::sync::atomic::Ordering::Relaxed))
         {
             body["context"]["client"]["visitorData"] = json!(z);
             h.push(("x-goog-visitor-id", z));
         }
         let h: Vec<(&str, &str)> = h.iter().map(|(a, d)| (*a, d.as_str())).collect();
-        let c = if url == PLAYER {
-            self.http.post_player(url, &h, &body).await?
+        let is_player = url == PLAYER;
+        let url = self.at(url);
+        let c = if is_player {
+            self.http.post_player(&url, &h, &body).await?
         } else {
-            self.http.post_json(url, &h, &body).await?
+            self.http.post_json(&url, &h, &body).await?
         };
         if !c.status.is_success() {
             return Err(format!(
@@ -426,11 +516,12 @@ impl InnerTube {
             ));
         }
         let v = c.json()?;
-        if let Some(z) = v["responseContext"]["visitorData"].as_str()
-            && let Ok(mut k) = self.visitor.lock()
-            && k.is_none()
-        {
-            *k = Some(z.to_owned());
+        if let Some(z) = v["responseContext"]["visitorData"].as_str() {
+            let mut s = self.session();
+            // Not an answer to a session forgotten since this request was sent.
+            if s.id.is_none() && s.generation == generation {
+                s.id = Some(z.to_owned());
+            }
         }
         Ok(v)
     }
@@ -465,7 +556,7 @@ impl InnerTube {
         let c = self
             .http
             .get(
-                "https://www.youtube.com/iframe_api",
+                &self.at("https://www.youtube.com/iframe_api"),
                 &[("user-agent", DESKTOP_USER_AGENT)],
             )
             .await?;

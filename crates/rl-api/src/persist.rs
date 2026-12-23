@@ -28,6 +28,11 @@ const VERSION: u64 = 1;
 pub const MAX_AGE: Duration = Duration::from_secs(10 * 60);
 /// How often the file is written while running.
 pub const INTERVAL: Duration = Duration::from_secs(5);
+/// Restored tracks are looked up this far apart, not all at once: a burst of lookups at startup
+/// made YouTube ask "confirm you're not a bot" for some of them (08.12.2026, 3 of 14 at a switch).
+const START_GAP: Duration = Duration::from_millis(400);
+/// ... and all within this time, however many there are.
+const START_SPREAD: Duration = Duration::from_secs(20);
 
 /// The current state as the file holds it.
 pub(crate) fn snapshot(state: &State) -> Value {
@@ -104,6 +109,15 @@ pub(crate) fn take(path: &Path) -> Option<Value> {
 /// `grace`: how long a player whose saved voice session Discord ends waits for new voice info.
 pub(crate) fn restore(state: &Arc<State>, v: &Value, grace: Duration) -> (usize, usize) {
     let (mut sessions, mut players) = (0, 0);
+    let tracks = v["sessions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|s| s["players"].as_array().into_iter().flatten())
+        .filter(|p| p["track"].is_object())
+        .count();
+    let gap = START_GAP.min(START_SPREAD / u32::try_from(tracks.max(1)).unwrap_or(u32::MAX));
+    let mut started = 0u32;
     for s in v["sessions"].as_array().into_iter().flatten() {
         let (Some(id), Some(user)) = (
             s["id"].as_str(),
@@ -126,7 +140,11 @@ pub(crate) fn restore(state: &Arc<State>, v: &Value, grace: Duration) -> (usize,
         };
         sessions += 1;
         for p in s["players"].as_array().into_iter().flatten() {
-            match restore_player(state, &caller, &session, p, grace) {
+            let delay = gap * started;
+            if p["track"].is_object() {
+                started += 1;
+            }
+            match restore_player(state, &caller, &session, p, grace, delay) {
                 Ok(()) => players += 1,
                 Err(e) => warn!(session = id, guild = %p["guild"], "player not restored: {e}"),
             }
@@ -141,6 +159,7 @@ fn restore_player(
     session: &Arc<crate::session::Session>,
     p: &Value,
     grace: Duration,
+    delay: Duration,
 ) -> Result<(), String> {
     let guild = p["guild"]
         .as_str()
@@ -153,13 +172,13 @@ fn restore_player(
         "paused": p["paused"],
         "filters": p["filters"],
     });
-    let has_track = p["track"].is_object();
-    if has_track {
+    let track_delay = p["track"].is_object().then_some(delay);
+    if track_delay.is_some() {
         body["track"] = p["track"].clone();
         body["position"] = p["position"].clone();
     }
     let update = PlayerUpdate::parse(&body)?;
-    let restored = restore_into(state, caller, session, guild, p, &update, has_track);
+    let restored = restore_into(state, caller, session, guild, p, &update, track_delay);
     if restored.is_err() {
         // A player that could not be brought back is not left behind empty (it would hold one
         // of the key's player slots and answer GETs with nothing playing).
@@ -180,7 +199,7 @@ fn restore_into(
     guild: u64,
     p: &Value,
     update: &PlayerUpdate,
-    has_track: bool,
+    track_delay: Option<Duration>,
 ) -> Result<(), String> {
     let player =
         crate::server::prepare_player(state, caller, session, guild, update).map_err(|(_, e)| e)?;
@@ -207,8 +226,9 @@ fn restore_into(
     let action = crate::server::direct_action(session, &player, guild, &update.track, false)
         .ok_or_else(|| "saved track is not a code".to_owned())
         .and_then(|a| a)?;
-    if has_track {
+    if let Some(delay) = track_delay {
         player.start_quietly();
+        player.delay_next_play(delay);
     }
     crate::server::apply_update(session, &player, update, action, false)
 }

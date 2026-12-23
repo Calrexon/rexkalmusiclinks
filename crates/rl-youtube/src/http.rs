@@ -3,6 +3,7 @@
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
 
@@ -99,6 +100,9 @@ where
 pub struct Http {
     client: Client<Timed<HttpsConnector<Connector>>, Full<Bytes>>,
     timeout: Duration,
+    /// A client of the `youtube_proxy` route ([`Http::youtube_proxy`]): the connections its proxy
+    /// could not open.
+    proxy_failures: Option<Arc<AtomicU64>>,
 }
 
 #[derive(Debug)]
@@ -132,18 +136,56 @@ impl Http {
         Self::with_pool_idle(YOUTUBE_POOL_IDLE)
     }
 
+    /// Like [`Http::youtube`], for the `youtube_proxy` route: YouTube's hosts are reached through
+    /// `proxy` ([`Connector::youtube_proxy`]), on a connection pool of its own.
+    pub fn youtube_proxy(proxy: crate::outbound::Proxy) -> Result<Self, String> {
+        let failures = Arc::new(AtomicU64::new(0));
+        let mut h = Self::with_connector(
+            YOUTUBE_POOL_IDLE,
+            Connector::youtube_proxy(false, proxy, failures.clone()),
+        )?;
+        h.proxy_failures = Some(failures);
+        Ok(h)
+    }
+
+    /// Like [`Http::youtube_proxy`], for a pool proxy ([`crate::pool`]): its errors say "pool
+    /// proxy", never its address or id ([`Connector::pool_proxy`]).
+    pub fn youtube_pool(proxy: crate::outbound::Proxy) -> Result<Self, String> {
+        let failures = Arc::new(AtomicU64::new(0));
+        let mut h = Self::with_connector(
+            YOUTUBE_POOL_IDLE,
+            Connector::pool_proxy(false, proxy, failures.clone()),
+        )?;
+        h.proxy_failures = Some(failures);
+        Ok(h)
+    }
+
+    /// How many connections the proxy of a [`Http::youtube_proxy`] client could not open so far
+    /// (0 for other clients): a resolve compares it before and after to tell a dead proxy from
+    /// YouTube's answers.
+    pub fn proxy_failures(&self) -> u64 {
+        self.proxy_failures
+            .as_ref()
+            .map_or(0, |f| f.load(Ordering::Relaxed))
+    }
+
     fn with_pool_idle(idle: Duration) -> Result<Self, String> {
+        Self::with_connector(idle, Connector::new(false))
+    }
+
+    fn with_connector(idle: Duration, connector: Connector) -> Result<Self, String> {
         let https = hyper_rustls::HttpsConnectorBuilder::new()
             .with_provider_and_webpki_roots(Arc::new(rustls::crypto::ring::default_provider()))
             .map_err(|e| format!("TLS config: {e}"))?
             .https_or_http()
             .enable_http1()
-            .wrap_connector(Connector::new(false));
+            .wrap_connector(connector);
         Ok(Http {
             client: Client::builder(TokioExecutor::new())
                 .pool_idle_timeout(idle)
                 .build(Timed(https)),
             timeout: Duration::from_secs(15),
+            proxy_failures: None,
         })
     }
 

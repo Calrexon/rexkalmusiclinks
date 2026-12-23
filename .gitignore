@@ -30,3 +30,4 @@ rezaletlink.toml
 /compat/python/.venv/
 __pycache__/
 /THIRD_PARTY_LICENSES
+rezaletlink-v1.8.0-source/

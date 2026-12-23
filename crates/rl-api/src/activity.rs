@@ -74,6 +74,16 @@ impl Activity {
             .drain(..)
             .collect()
     }
+
+    /// The recently started tracks without removing them (for the dashboard).
+    pub fn snapshot(&self) -> Vec<StartedTrack> {
+        self.recent
+            .lock()
+            .unwrap_or_else(|z| z.into_inner())
+            .iter()
+            .cloned()
+            .collect()
+    }
 }
 
 /// Read-only view of a running server.
@@ -86,6 +96,11 @@ impl Observer {
     /// Lavalink `Stats` (players, playingPlayers, uptime, memory, cpu).
     pub fn stats(&self) -> Value {
         self.state.stats(None)
+    }
+
+    /// Players and playing players, without the CPU measurement `stats` takes.
+    pub fn player_counts(&self) -> (usize, usize) {
+        self.state.player_counts()
     }
 
     /// This process's CPU share (0–1) since the last call, measured apart from `stats` (whose

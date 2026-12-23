@@ -3,6 +3,7 @@
 //! ```text
 //! listen = "127.0.0.1:2334"
 //! password = "..."                    # Lavalink password (same as the bot's)
+//! dashboard_password = "..."          # optional: admin dashboard at /dashboard (separate password)
 //! signature_solver = "local"          # signature solver: "local" (default, rl-signature) | "yt-cipher"
 //! player_script_cache = "player"      # optional: player script folder of the local solver
 //! cipher_env = "C:/yt-cipher/.env"    # optional: yt-cipher key (required if "yt-cipher" is
@@ -48,6 +49,11 @@
 //! proxy = "socks5://127.0.0.1:1080"   # optional: send source requests (YouTube, Spotify, audio
 //!                                     # downloads, …) through a proxy: http://, socks5:// or
 //!                                     # socks5h://, with user:pass@ if needed
+//! youtube_proxy = "socks5h://192.168.0.10:1080" # optional: a fallback for YouTube audio only:
+//!                                     # tracks are resolved directly first and go through this
+//!                                     # proxy when YouTube refuses the direct address (403 on the
+//!                                     # stream, bot check, 429); same syntax as proxy; not
+//!                                     # together with proxy or ip_block
 //! ip_block = "2001:db8:1234::/48"     # optional: YouTube requests leave from addresses of this
 //!                                     # block (Lavalink's route planner); not together with proxy
 //! ip_strategy = "rotate_on_ban"       # optional: rotate_on_ban (default) | load_balance |
@@ -67,7 +73,8 @@
 //! The old (Turkish) key names are rejected with an error naming the new key.
 //!
 //! Log level via `RUST_LOG` (default `info`). The password, the Spotify client secret, the
-//! SoundCloud client_id and the proxy's user name and password are never logged.
+//! SoundCloud client_id and the user names and passwords of `proxy` and `youtube_proxy` are
+//! never logged.
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
@@ -85,6 +92,8 @@ pub(crate) enum SolverChoice {
 pub(crate) struct Settings {
     pub(crate) listen: SocketAddr,
     pub(crate) password: String,
+    /// Separate password for the built-in admin dashboard (`/dashboard`); `None`: dashboard off.
+    pub(crate) dashboard_password: Option<String>,
     pub(crate) signature_solver: SolverChoice,
     pub(crate) player_script_cache: Option<PathBuf>,
     pub(crate) cipher_env: Option<PathBuf>,
@@ -124,6 +133,8 @@ pub(crate) struct Settings {
     pub(crate) update_check: bool,
     /// Source requests through this proxy.
     pub(crate) proxy: Option<rl_youtube::outbound::Proxy>,
+    /// YouTube audio through this proxy when YouTube refuses the direct address.
+    pub(crate) youtube_proxy: Option<rl_youtube::outbound::Proxy>,
     /// Source requests from addresses of this block (route planner).
     pub(crate) ip_block: Option<(rl_youtube::route::IpBlock, rl_youtube::route::Strategy)>,
     /// `ip_excluded`: addresses of the block never used.
@@ -137,9 +148,10 @@ pub(crate) struct Settings {
 }
 
 /// Every config key read (an unknown one is most likely a typo: `check` and the startup log say so).
-const KEYS: [&str; 37] = [
+const KEYS: [&str; 39] = [
     "listen",
     "password",
+    "dashboard_password",
     "signature_solver",
     "player_script_cache",
     "cipher_env",
@@ -166,6 +178,7 @@ const KEYS: [&str; 37] = [
     "track_encoding",
     "update_check",
     "proxy",
+    "youtube_proxy",
     "ip_block",
     "ip_excluded",
     "ip_retry_limit",
@@ -309,10 +322,25 @@ pub(crate) fn read_settings(path: &Path) -> anyhow::Result<Settings> {
     if password.is_empty() && hosted.is_none() {
         bail!("{}: password cannot be empty", path.display());
     }
+    let dashboard_password = h
+        .get("dashboard_password")
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty());
+    if let Some(d) = &dashboard_password
+        && !password.is_empty()
+        && d == &password
+    {
+        bail!(
+            "{}: dashboard_password must be different from password (use a separate password for the dashboard)",
+            path.display()
+        );
+    }
     let (proxy, ip_block) =
         outbound_keys(&h).map_err(|e| anyhow::anyhow!("{}: {e}", path.display()))?;
     let (ip_excluded, ip_retry_limit) =
         planner_options(&h, ip_block).map_err(|e| anyhow::anyhow!("{}: {e}", path.display()))?;
+    let youtube_proxy = youtube_proxy_key(&h, proxy.is_some() || ip_block.is_some())
+        .map_err(|e| anyhow::anyhow!("{}: {e}", path.display()))?;
     Ok(Settings {
         listen: h
             .get("listen")
@@ -321,6 +349,7 @@ pub(crate) fn read_settings(path: &Path) -> anyhow::Result<Settings> {
             .parse()
             .context("listen is not a valid address")?,
         password,
+        dashboard_password,
         signature_solver: match h
             .get("signature_solver")
             .map(String::as_str)
@@ -386,6 +415,7 @@ pub(crate) fn read_settings(path: &Path) -> anyhow::Result<Settings> {
         },
         update_check: flag(&h, "update_check", true)?,
         proxy,
+        youtube_proxy,
         ip_block,
         ip_excluded,
         ip_retry_limit,
@@ -433,6 +463,29 @@ fn outbound_keys(h: &HashMap<String, String>) -> Result<OutboundKeys, String> {
     Ok((proxy, ip_block))
 }
 
+/// `youtube_proxy`: same syntax as `proxy`; not together with `proxy` or `ip_block`
+/// (`other_outbound`: one of them is set).
+fn youtube_proxy_key(
+    h: &HashMap<String, String>,
+    other_outbound: bool,
+) -> Result<Option<rl_youtube::outbound::Proxy>, String> {
+    let Some(value) = h
+        .get("youtube_proxy")
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+    else {
+        return Ok(None);
+    };
+    let proxy =
+        rl_youtube::outbound::Proxy::parse(value).map_err(|e| format!("youtube_proxy: {e}"))?;
+    if other_outbound {
+        return Err(
+            "youtube_proxy cannot be used together with proxy or ip_block (pick one: proxy sends every source request through the proxy, youtube_proxy only YouTube audio the direct address cannot get)".into(),
+        );
+    }
+    Ok(Some(proxy))
+}
+
 /// `ip_excluded` and `ip_retry_limit` (Lavalink's `excludedIps` and `retryLimit`); only with
 /// `ip_block`.
 fn planner_options(
@@ -471,7 +524,7 @@ fn planner_options(
     }
 }
 
-/// Applies `proxy` / `ip_block` to every source client made after this.
+/// Applies `proxy` / `ip_block` / `youtube_proxy` to every source client made after this.
 pub(crate) fn install_outbound(a: &Settings) -> anyhow::Result<()> {
     let planner = match a.ip_block {
         Some((b, s)) => Some(
@@ -487,7 +540,11 @@ pub(crate) fn install_outbound(a: &Settings) -> anyhow::Result<()> {
         planner,
         all_hosts: false,
     })
-    .map_err(anyhow::Error::msg)
+    .map_err(anyhow::Error::msg)?;
+    if let Some(p) = &a.youtube_proxy {
+        rl_youtube::outbound::install_youtube_proxy(p.clone()).map_err(anyhow::Error::msg)?;
+    }
+    Ok(())
 }
 
 /// `hosted_keys_url` turns hosted mode on; it then needs `hosted_token_file`.
@@ -612,6 +669,48 @@ mod tests {
         ] {
             assert!(outbound_keys(&keys(&bad)).is_err(), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn youtube_proxy_config() {
+        assert!(youtube_proxy_key(&keys(&[]), false).unwrap().is_none());
+        let p = youtube_proxy_key(
+            &keys(&[("youtube_proxy", "socks5h://u:p@192.168.0.10:1080")]),
+            false,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(p.kind, rl_youtube::outbound::ProxyKind::Socks5h);
+        assert_eq!(p.to_string(), "socks5h://192.168.0.10:1080");
+        assert!(youtube_proxy_key(&keys(&[("youtube_proxy", "1.2.3.4:80")]), false).is_err());
+
+        let dir = std::env::temp_dir().join(format!("rl-config-ytproxy-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("a.toml");
+        let base = "password = \"x\"\nyoutube_proxy = \"socks5h://192.168.0.10:1080\"\n";
+        std::fs::write(&path, base).unwrap();
+        let a = read_settings(&path).unwrap();
+        assert_eq!(
+            a.youtube_proxy.map(|p| p.to_string()).as_deref(),
+            Some("socks5h://192.168.0.10:1080")
+        );
+        assert!(a.proxy.is_none() && a.ip_block.is_none());
+        assert!(unknown_keys(&path).is_empty());
+        for other in [
+            "proxy = \"socks5://10.0.0.2:1080\"",
+            "ip_block = \"2001:db8::/48\"",
+        ] {
+            std::fs::write(&path, format!("{base}{other}\n")).unwrap();
+            let e = read_settings(&path).err().unwrap().to_string();
+            assert!(
+                e.contains("youtube_proxy cannot be used together with proxy or ip_block"),
+                "{e}"
+            );
+        }
+        // Without the key nothing changes.
+        std::fs::write(&path, "password = \"x\"\n").unwrap();
+        assert!(read_settings(&path).unwrap().youtube_proxy.is_none());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -779,6 +878,42 @@ spotify_client_id = \"id\"
         assert!(read_settings(&path).unwrap().bandcamp);
         std::fs::write(&path, "password = \"x\"\ntwitch = true\n").unwrap();
         assert!(read_settings(&path).unwrap().twitch);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn dashboard_password_config() {
+        let dir = std::env::temp_dir().join(format!("rl-config-dash-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("a.toml");
+        std::fs::write(&path, "password = \"node-secret\"\n").unwrap();
+        assert!(read_settings(&path).unwrap().dashboard_password.is_none());
+        std::fs::write(
+            &path,
+            "password = \"node-secret\"\ndashboard_password = \"dash-secret\"\n",
+        )
+        .unwrap();
+        let a = read_settings(&path).unwrap();
+        assert_eq!(a.dashboard_password.as_deref(), Some("dash-secret"));
+        assert!(unknown_keys(&path).is_empty());
+        // Same as the node password: refused.
+        std::fs::write(
+            &path,
+            "password = \"same\"\ndashboard_password = \"same\"\n",
+        )
+        .unwrap();
+        let e = read_settings(&path).err().unwrap().to_string();
+        assert!(
+            e.contains("dashboard_password must be different from password"),
+            "{e}"
+        );
+        // Empty: dashboard off.
+        std::fs::write(
+            &path,
+            "password = \"node-secret\"\ndashboard_password = \"\"\n",
+        )
+        .unwrap();
+        assert!(read_settings(&path).unwrap().dashboard_password.is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

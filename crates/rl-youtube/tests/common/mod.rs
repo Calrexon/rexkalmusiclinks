@@ -1,5 +1,5 @@
 //! Shared local HTTP server of the tests: range-capable; connection dropping, stalling, range
-//! ignoring and always-500 behaviours.
+//! ignoring, overloaded (429/503) and always-500 behaviours.
 #![allow(dead_code)]
 
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -41,6 +41,12 @@ pub struct Behaviour {
     pub redirect_base: Option<String>,
     /// A redirect without a `Location` header.
     pub redirect_without_location: bool,
+    /// The first N requests get an overloaded answer (`busy_status`), then normal ones.
+    pub busy: usize,
+    /// Status of the `busy` answers (default 429; e.g. 503).
+    pub busy_status: u16,
+    /// `Retry-After: <seconds>` on the `busy` answers.
+    pub busy_retry_after: Option<u64>,
 }
 
 pub struct Server {
@@ -62,6 +68,7 @@ pub async fn server(data: Vec<u8>, b: Behaviour) -> Server {
     let expired = Arc::new(AtomicUsize::new(0));
     let broken = Arc::new(AtomicUsize::new(0));
     let redirected = Arc::new(AtomicUsize::new(0));
+    let busy = Arc::new(AtomicUsize::new(0));
     let r2 = ranges.clone();
     tokio::spawn(async move {
         loop {
@@ -75,6 +82,7 @@ pub async fn server(data: Vec<u8>, b: Behaviour) -> Server {
                 expired.clone(),
                 broken.clone(),
                 redirected.clone(),
+                busy.clone(),
             ));
         }
     });
@@ -91,6 +99,7 @@ async fn connection(
     expired: Arc<AtomicUsize>,
     broken: Arc<AtomicUsize>,
     redirected: Arc<AtomicUsize>,
+    busy: Arc<AtomicUsize>,
 ) {
     let mut buffer = Vec::new();
     loop {
@@ -107,8 +116,23 @@ async fn connection(
                 Ok(n) => buffer.extend_from_slice(&chunk[..n]),
             }
         };
-        let n = counter.fetch_add(1, Ordering::SeqCst);
         let path = header.split_whitespace().nth(1).unwrap_or("").to_owned();
+        if b.busy > 0 && busy.fetch_add(1, Ordering::SeqCst) < b.busy {
+            let (status, reason) = match b.busy_status {
+                0 | 429 => (429, "Too Many Requests"),
+                503 => (503, "Service Unavailable"),
+                other => (other, "Busy"),
+            };
+            ranges.lock().unwrap().push(format!("{status} {path}"));
+            let retry_after = b
+                .busy_retry_after
+                .map(|s| format!("retry-after: {s}\r\n"))
+                .unwrap_or_default();
+            let c = format!("HTTP/1.1 {status} {reason}\r\n{retry_after}content-length: 0\r\n\r\n");
+            let _ = s.write_all(c.as_bytes()).await;
+            continue;
+        }
+        let n = counter.fetch_add(1, Ordering::SeqCst);
         let depth = path.matches("/moved").count();
         let starts = b.redirect > 0
             && depth == 0

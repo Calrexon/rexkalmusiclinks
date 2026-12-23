@@ -12,6 +12,7 @@ mod fake_discord;
 mod latency;
 mod load;
 mod load_lavalink;
+mod mem;
 mod play_check;
 mod record;
 mod script;

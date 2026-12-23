@@ -3,8 +3,9 @@
 use super::*;
 
 /// Ogg Opus from the start of the file or stream, sent as it is (no re-encoding). 20 ms packets
-/// only, which is what encoders write by default. A seek reads from the start and skips what is
-/// before the target.
+/// only, which is what encoders write by default. A seek in a file reads from the start and skips
+/// what is before the target; an endless radio (a live downloader) plays what it receives at
+/// once, timed from the target (see `run_adts`).
 pub(super) async fn run_ogg(
     downloader: &Downloader,
     url: Arc<StreamUrl>,
@@ -14,7 +15,11 @@ pub(super) async fn run_ogg(
 ) -> Result<(), String> {
     let mut stream = RefreshingStream::open(downloader, url, 0, size);
     let mut reader = OggReader::new();
-    let mut time_ms = 0u64;
+    let mut time_ms = if downloader.config().live {
+        target_ms
+    } else {
+        0
+    };
     let mut seen = 0u64;
     let mut any = false;
     loop {
@@ -73,7 +78,8 @@ pub(super) async fn run_ogg(
 /// Ogg Vorbis. From the start: the headers are read from the stream itself and kept
 /// ([`VorbisHead`], given back on a seek). A seek in a file of known size starts at a byte
 /// position estimated from the length (a few seconds early); otherwise it decodes from the start
-/// and drops what is before the target.
+/// and drops what is before the target. An endless radio (a live downloader) has no length and
+/// drops nothing: it plays what it receives at once, timed from the target (see `run_adts`).
 pub(super) async fn run_vorbis(
     downloader: &Downloader,
     url: Arc<StreamUrl>,
@@ -83,6 +89,9 @@ pub(super) async fn run_vorbis(
     sender: &mpsc::Sender<SourceEvent>,
 ) -> Result<(), String> {
     info!("re-encoding Vorbis → Opus");
+    let live = downloader.config().live;
+    // A radio has no length to read nor a byte position to seek to.
+    let size = size.filter(|_| !live);
     let mut first: Vec<u8> = Vec::new();
     let mut opened: Option<RefreshingStream> = None;
     let head = match head {
@@ -137,7 +146,8 @@ pub(super) async fn run_vorbis(
                     RefreshingStream::open(downloader, url, 0, size)
                 }
             };
-            (VorbisToOpus::new(target_ms), stream)
+            let skip_ms = if live { 0 } else { target_ms };
+            (VorbisToOpus::new(skip_ms), stream)
         }
     };
     let mut pipe = Pipe::with(Box::new(z), target_ms, target_ms);

@@ -36,6 +36,8 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 /// Shared state of the server.
 pub(crate) struct State {
     pub auth: Auth,
+    /// Separate password for the admin dashboard; `None`: dashboard off.
+    pub dashboard_password: Option<crate::dashboard::DashboardPassword>,
     pub factory: Arc<dyn PlayerFactory>,
     pub source: Arc<dyn Source>,
     pub started: Instant,
@@ -65,6 +67,8 @@ pub(crate) struct State {
     cpu: Mutex<crate::system::CpuMeter>,
     /// The hosted report's own CPU meter ([`State::report_load`]).
     report_cpu: Mutex<crate::system::CpuMeter>,
+    /// The dashboard's own CPU meter (so its polling does not shorten `stats` or hosted windows).
+    dashboard_cpu: Mutex<crate::system::CpuMeter>,
     /// Counters for `/metrics`.
     pub(crate) counters: Arc<Counters>,
     /// Successors in recently loaded playlists, to prepare the next track.
@@ -228,6 +232,7 @@ impl State {
     ) -> Self {
         State {
             auth,
+            dashboard_password: None,
             factory,
             source,
             started: Instant::now(),
@@ -250,6 +255,7 @@ impl State {
             activity: Arc::new(Activity::default()),
             cpu: Mutex::new(crate::system::CpuMeter::new()),
             report_cpu: Mutex::new(crate::system::CpuMeter::new()),
+            dashboard_cpu: Mutex::new(crate::system::CpuMeter::new()),
             counters: Arc::new(Counters::default()),
             upnext: crate::upnext::UpNext::default(),
             load_cache: crate::load_cache::LoadCache::default(),
@@ -686,6 +692,57 @@ impl State {
         }
     }
 
+    /// Everything the admin dashboard shows, read from process memory: CPU, memory, players,
+    /// sessions with their players, recently started tracks, counters, YouTube health and cache
+    /// entries. No voice token or user credential is included.
+    pub fn dashboard_snapshot(&self) -> Value {
+        let sessions = self.all_sessions();
+        let snap = self.metrics_snapshot();
+        let (process_load, system_load) = {
+            let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+            lock(&self.dashboard_cpu).measure(cores)
+        };
+        let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+        let (free, used, allocated, reservable) = crate::system::memory();
+        let recent: Vec<Value> = self.activity.snapshot().iter().map(|t| t.json()).collect();
+        let session_views: Vec<Value> = sessions.iter().map(|s| s.dashboard_view()).collect();
+        let counters = self.node_metrics();
+        json!({
+            "version": env!("CARGO_PKG_VERSION"),
+            "sampledAt": crate::player::now_ms(),
+            "uptime": self.started.elapsed().as_millis() as u64,
+            "players": snap.players,
+            "playingPlayers": snap.playing,
+            "sessions": snap.sessions,
+            "cpu": {
+                "processLoad": process_load,
+                "systemLoad": system_load,
+                "cores": cores,
+                "seconds": snap.cpu_seconds,
+            },
+            "memory": {
+                "free": free,
+                "used": used,
+                "allocated": allocated,
+                "reservable": reservable,
+            },
+            "frames": {
+                "sent": snap.frames.0,
+                "nulled": snap.frames.1,
+                "deficit": snap.frames.2,
+            },
+            "ws": {
+                "queued": snap.ws_queued.0,
+                "longestQueue": snap.ws_queued.1,
+                "held": snap.ws_held,
+            },
+            "cacheEntries": rl_sources::cache_entries(),
+            "counters": counters,
+            "recentTracks": recent,
+            "sessionsDetail": session_views,
+        })
+    }
+
     /// Per hosted key, what is using it now: its sessions (the bot's user id, its `Client-Name`,
     /// whether its socket is connected) and its players. Keys with no session are left out;
     /// password sessions have no key and are not listed. Nothing about guilds or tracks.
@@ -730,9 +787,9 @@ impl State {
         lock(&self.report_cpu).measure(cores).0
     }
 
-    /// Lavalink `Stats`. `session`: for WS (that session's `frameStats`); `None` on REST →
-    /// `frameStats: null`.
-    pub fn stats(&self, session: Option<&Session>) -> Value {
+    /// Players across all sessions and how many of them are playing (Lavalink `players`,
+    /// `playingPlayers`).
+    pub fn player_counts(&self) -> (usize, usize) {
         let mut players = 0usize;
         let mut playing = 0usize;
         for s in self.all_sessions() {
@@ -743,6 +800,13 @@ impl State {
                 }
             }
         }
+        (players, playing)
+    }
+
+    /// Lavalink `Stats`. `session`: for WS (that session's `frameStats`); `None` on REST →
+    /// `frameStats: null`.
+    pub fn stats(&self, session: Option<&Session>) -> Value {
+        let (players, playing) = self.player_counts();
         // Like Lavalink: the average over players that have data.
         let frames = session.and_then(|s| {
             let v: Vec<_> = s
@@ -868,6 +932,21 @@ impl Session {
         v
     }
 
+    /// Safe view for the admin dashboard: session id, client name, and its players
+    /// (see [`Player::dashboard_view`]); no voice tokens.
+    pub fn dashboard_view(&self) -> Value {
+        let resuming = lock(&self.inner).resuming;
+        let client = lock(&self.client).clone();
+        let players: Vec<Value> = self.players().iter().map(|p| p.dashboard_view()).collect();
+        json!({
+            "id": self.id,
+            "user": self.user.to_string(),
+            "client": client,
+            "resuming": resuming,
+            "players": players,
+        })
+    }
+
     /// Returns the player; if missing, creates the engine and starts the event task.
     /// `Err`: the session is closed or the key has reached its player limit.
     pub fn get_or_create_player(
@@ -895,11 +974,48 @@ impl Session {
         // The task runs until the channel closes even if the player leaves the map, so the events
         // of `close` (`Cleanup`, `WebSocketClosedEvent`) reach the bot.
         let session: Weak<Session> = Arc::downgrade(self);
+        let session_id = self.id.clone();
         let p = player.clone();
         let counters = self.counters.clone();
         tokio::spawn(async move {
             while let Some(event) = rx.recv().await {
                 debug!(guild, ?event, "engine event");
+                match &event {
+                    rl_player::PlayerEvent::TrackStarted => {
+                        if let Some(t) = p.current_track() {
+                            info!(
+                                session = %session_id,
+                                guild = p.guild,
+                                title = %t.title,
+                                author = %t.author,
+                                source = t.source.name(),
+                                "player: track started"
+                            );
+                        }
+                    }
+                    rl_player::PlayerEvent::TrackEnded(reason) => {
+                        let title = p.current_track().map_or_else(String::new, |t| t.title);
+                        info!(session = %session_id, guild = p.guild, ?reason, title = %title, "player: track ended");
+                    }
+                    rl_player::PlayerEvent::TrackException {
+                        message, severity, ..
+                    } => {
+                        warn!(session = %session_id, guild = p.guild, severity, %message, "player: track exception");
+                    }
+                    rl_player::PlayerEvent::TrackStuck { threshold_ms } => {
+                        warn!(session = %session_id, guild = p.guild, threshold_ms, "player: track stuck");
+                    }
+                    rl_player::PlayerEvent::VoiceClosed {
+                        code,
+                        reason,
+                        by_remote,
+                    } => {
+                        warn!(session = %session_id, guild = p.guild, code, %reason, by_remote, "player: voice closed");
+                    }
+                    rl_player::PlayerEvent::Connected => {
+                        info!(session = %session_id, guild = p.guild, "player: voice connected");
+                    }
+                }
                 counters.event(&event);
                 if let rl_player::PlayerEvent::VoiceClosed {
                     code,

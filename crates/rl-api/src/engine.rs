@@ -14,6 +14,11 @@ pub trait Engine: Send {
     /// `channel`: voice channel id (DAVE group id; `voice.channelId`).
     fn voice_info(&self, info: VoiceInfo, channel: Option<u64>);
     fn play(&self, source: TrackSource, position_ms: u64);
+    /// [`Engine::play`], looking the track up only after `delay` (a restored track).
+    fn play_after(&self, source: TrackSource, position_ms: u64, delay: std::time::Duration) {
+        let _ = delay;
+        self.play(source, position_ms);
+    }
     fn stop(&self);
     fn pause(&self, pause: bool);
     fn volume(&self, level: u16);
@@ -44,6 +49,9 @@ impl Engine for rl_player::Player {
     }
     fn play(&self, source: TrackSource, position_ms: u64) {
         rl_player::Player::play(self, source, position_ms)
+    }
+    fn play_after(&self, source: TrackSource, position_ms: u64, delay: std::time::Duration) {
+        rl_player::Player::play_after(self, source, position_ms, delay)
     }
     fn stop(&self) {
         rl_player::Player::stop(self)

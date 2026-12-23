@@ -29,8 +29,13 @@ fn packet_volume() -> bool {
     })
 }
 
-/// If no audio frame can be produced for this long, `TrackStuck`.
+/// If a track that has given audio since it was loaded / last sought gives none for this long,
+/// `TrackStuck`.
 pub const STUCK_THRESHOLD: Duration = Duration::from_secs(10);
+/// Before its first audio frame since it was loaded / last sought (the source being resolved,
+/// opened, or its download retried on a busy server: up to ~25 s), a track is reported stuck only
+/// after this long.
+pub const LOADING_STUCK_THRESHOLD: Duration = Duration::from_secs(30);
 /// Silence frames sent when the track ends / is cut off (Discord recommendation: 5).
 const TRAILING_SILENCE: u8 = 5;
 /// After a track ends by itself, its trailing silence waits while the send queue still holds
@@ -138,6 +143,9 @@ pub(crate) struct Engine {
     pub track_changed: Instant,
     last_progress: Instant,
     stuck: bool,
+    /// The loaded track has not given an audio frame since `play` or the last `seek`: the stuck
+    /// check waits [`LOADING_STUCK_THRESHOLD`] instead of [`STUCK_THRESHOLD`].
+    loading: bool,
     /// Experimental: tracks change their volume inside the Opus packets where they can
     /// (`RL_PACKET_VOLUME=1`; set directly by tests).
     pub packet_volume: bool,
@@ -161,6 +169,7 @@ impl Engine {
             track_changed: now,
             last_progress: now,
             stuck: false,
+            loading: false,
             packet_volume: packet_volume(),
         }
     }
@@ -209,6 +218,7 @@ impl Engine {
         self.pending_silence = 0;
         self.hold_silence = false;
         self.track_changed = now;
+        self.loading = true;
         self.progressed(now);
         ResolveRequest {
             generation: self.generation,
@@ -288,6 +298,8 @@ impl Engine {
             Some(p) => p.seek(ms),
             None => t.start_ms = ms,
         }
+        // The source may have to be opened again at the new position.
+        self.loading = true;
         self.progressed(now);
     }
 
@@ -469,6 +481,7 @@ impl Engine {
                     info!(position_ms = self.position_ms(), "track started");
                     self.event(PlayerEvent::TrackStarted);
                 }
+                self.loading = false;
                 self.progressed(now);
                 Some(Frame::Audio(v))
             }
@@ -491,17 +504,27 @@ impl Engine {
     }
 
     /// On the producer tick: while `active` (connected and key ready), if a loaded, unpaused track
-    /// has not given an audio frame for `STUCK_THRESHOLD`, `TrackStuck` once.
+    /// has not given an audio frame for `STUCK_THRESHOLD` (`LOADING_STUCK_THRESHOLD` before its
+    /// first audio since `play` / `seek`), `TrackStuck` once.
     pub fn check_stuck(&mut self, active: bool, now: Instant) {
         if !active || self.track.is_none() || self.paused {
             self.progressed(now);
             return;
         }
-        if !self.stuck && now.duration_since(self.last_progress) >= STUCK_THRESHOLD {
+        let threshold = if self.loading {
+            LOADING_STUCK_THRESHOLD
+        } else {
+            STUCK_THRESHOLD
+        };
+        if !self.stuck && now.duration_since(self.last_progress) >= threshold {
             self.stuck = true;
-            tracing::warn!(position_ms = self.position_ms(), "track stuck");
+            tracing::warn!(
+                position_ms = self.position_ms(),
+                loading = self.loading,
+                "track stuck"
+            );
             self.event(PlayerEvent::TrackStuck {
-                threshold_ms: STUCK_THRESHOLD.as_millis() as u64,
+                threshold_ms: threshold.as_millis() as u64,
             });
         }
     }
@@ -915,28 +938,111 @@ mod tests {
         let (mut e, mut rx, t) = engine();
         let r = e.play(InternalSource::Packets(vec![]), 0, t);
         let _ = r;
-        // A track that cannot be resolved (no frame ever arrives), past the threshold while
-        // connected.
-        e.check_stuck(true, t + Duration::from_secs(5));
-        assert!(events(&mut rx).is_empty());
+        // A track that cannot be resolved (no frame ever arrives): still loading, so the longer
+        // threshold applies while connected (slow download retries can finish).
         e.check_stuck(true, t + Duration::from_secs(10));
-        e.check_stuck(true, t + Duration::from_secs(15));
+        e.check_stuck(true, t + Duration::from_secs(29));
+        assert!(events(&mut rx).is_empty());
+        e.check_stuck(true, t + Duration::from_secs(30));
+        e.check_stuck(true, t + Duration::from_secs(35));
         assert_eq!(
             events(&mut rx),
             vec![PlayerEvent::TrackStuck {
-                threshold_ms: 10_000
+                threshold_ms: 30_000
             }]
         );
         // Without a connection the counter stops.
-        e.check_stuck(false, t + Duration::from_secs(16));
-        e.check_stuck(true, t + Duration::from_secs(20));
+        e.check_stuck(false, t + Duration::from_secs(36));
+        e.check_stuck(true, t + Duration::from_secs(60));
         assert!(events(&mut rx).is_empty());
-        e.check_stuck(true, t + Duration::from_secs(26));
+        e.check_stuck(true, t + Duration::from_secs(66));
+        assert_eq!(
+            events(&mut rx),
+            vec![PlayerEvent::TrackStuck {
+                threshold_ms: 30_000
+            }]
+        );
+    }
+
+    #[test]
+    fn stall_after_audio_is_reported_at_the_short_threshold() {
+        let (mut e, mut rx, t) = engine();
+        load(&mut e, 0, t);
+        assert!(matches!(e.next_frame(true, t), Some(Frame::Audio(_))));
+        assert_eq!(events(&mut rx), vec![PlayerEvent::TrackStarted]);
+        // The source stops giving frames mid-track.
+        e.check_stuck(true, t + Duration::from_secs(9));
+        assert!(events(&mut rx).is_empty());
+        e.check_stuck(true, t + Duration::from_secs(10));
+        e.check_stuck(true, t + Duration::from_secs(20));
         assert_eq!(
             events(&mut rx),
             vec![PlayerEvent::TrackStuck {
                 threshold_ms: 10_000
             }]
         );
+    }
+
+    #[test]
+    fn seek_waits_the_loading_threshold_until_the_first_frame() {
+        let (mut e, mut rx, t) = engine();
+        let p = load(&mut e, 0, t);
+        assert!(matches!(e.next_frame(true, t), Some(Frame::Audio(_))));
+        let _ = events(&mut rx);
+        // Seek on a playing track: the source may be opened again, so loading starts again.
+        let s = t + Duration::from_secs(1);
+        e.seek(1000, s);
+        e.check_stuck(true, s + Duration::from_secs(10));
+        e.check_stuck(true, s + Duration::from_secs(29));
+        assert!(events(&mut rx).is_empty());
+        e.check_stuck(true, s + Duration::from_secs(30));
+        assert_eq!(
+            events(&mut rx),
+            vec![PlayerEvent::TrackStuck {
+                threshold_ms: 30_000
+            }]
+        );
+        // The first frame from the new position: back to the short threshold.
+        let f = s + Duration::from_secs(31);
+        assert_eq!(e.next_frame(true, f), Some(Frame::Audio(p[50].clone())));
+        e.check_stuck(true, f + Duration::from_secs(9));
+        assert!(events(&mut rx).is_empty());
+        e.check_stuck(true, f + Duration::from_secs(10));
+        assert_eq!(
+            events(&mut rx),
+            vec![PlayerEvent::TrackStuck {
+                threshold_ms: 10_000
+            }]
+        );
+    }
+
+    #[test]
+    fn paused_or_inactive_resets_the_stuck_clock() {
+        let (mut e, mut rx, t) = engine();
+        load(&mut e, 0, t);
+        assert!(matches!(e.next_frame(true, t), Some(Frame::Audio(_))));
+        let _ = events(&mut rx);
+        // Paused: the clock keeps resetting, nothing is reported however long.
+        e.pause(true, t);
+        e.check_stuck(true, t + Duration::from_secs(60));
+        e.pause(false, t + Duration::from_secs(60));
+        e.check_stuck(true, t + Duration::from_secs(69));
+        assert!(events(&mut rx).is_empty());
+        // Not active (disconnected / no key) resets it too.
+        e.check_stuck(false, t + Duration::from_secs(69));
+        e.check_stuck(true, t + Duration::from_secs(78));
+        assert!(events(&mut rx).is_empty());
+        e.check_stuck(true, t + Duration::from_secs(79));
+        assert_eq!(
+            events(&mut rx),
+            vec![PlayerEvent::TrackStuck {
+                threshold_ms: 10_000
+            }]
+        );
+        // No track: never stuck.
+        e.stop(t + Duration::from_secs(80));
+        let _ = events(&mut rx);
+        e.check_stuck(true, t + Duration::from_secs(200));
+        assert!(events(&mut rx).is_empty());
     }
 }

@@ -10,29 +10,17 @@ pub(super) async fn run_webm(
     size: Option<u64>,
     sender: &mpsc::Sender<SourceEvent>,
 ) -> Result<(), String> {
+    // Opened from the start for a later position: once the header is read, jump to the cue
+    // before the target instead of downloading everything up to it (a 3-hour mix opened at 104
+    // minutes read ~100 MB first and was reported stuck).
+    let mut jump = info.is_none() && target_ms > 0;
     let (mut parser, mut stream) = match info {
         None => (
             Parser::new(),
             RefreshingStream::open(downloader, url.clone(), 0, size),
         ),
         Some(b) => {
-            // The stream will be opened from a known place; cues may be needed first.
-            let mut b = b;
-            if b.cues.is_empty()
-                && target_ms > 0
-                && let Some(k) = b.cues_pos
-            {
-                let buffer = fetch_range(downloader, &url, k, k + MAX_CUES_BYTES - 1).await?;
-                let mut c = Parser::resume(b.clone(), k);
-                c.feed(&buffer);
-                // What follows the Cues (Tags etc.) may be incomplete; only the cues are taken.
-                let _ = c.next_block();
-                b.cues = c.info().cues.clone();
-                info!(cues = b.cues.len(), "Cues at the end of the file read");
-            }
-            let (_, pos) = b
-                .find_cue(target_ms)
-                .ok_or("first cluster position unknown")?;
+            let (b, pos) = cue_before(downloader, &url, b, target_ms).await?;
             let stream = RefreshingStream::open(downloader, url.clone(), pos, size);
             (Parser::resume(b, pos), stream)
         }
@@ -51,11 +39,21 @@ pub(super) async fn run_webm(
                     .number,
             );
             if sender
-                .send(SourceEvent::Info(Box::new(SourceInfo::Webm(info))))
+                .send(SourceEvent::Info(Box::new(SourceInfo::Webm(info.clone()))))
                 .await
                 .is_err()
             {
                 return Ok(());
+            }
+            if jump {
+                jump = false;
+                let (b, pos) = cue_before(downloader, &url, info, target_ms).await?;
+                if pos > parser.pos() {
+                    debug!(target_ms, pos, "opening at the cue before the target");
+                    stream = RefreshingStream::open(downloader, url.clone(), pos, size);
+                    parser = Parser::resume(b, pos);
+                    continue;
+                }
             }
         }
         match next {
@@ -88,4 +86,30 @@ pub(super) async fn run_webm(
             },
         }
     }
+}
+
+/// The header with its cues (read from the end of the file if they are there and not read yet),
+/// and the byte position of the cluster to start reading at for `target_ms`.
+async fn cue_before(
+    downloader: &Downloader,
+    url: &Arc<StreamUrl>,
+    mut b: Info,
+    target_ms: u64,
+) -> Result<(Info, u64), String> {
+    if b.cues.is_empty()
+        && target_ms > 0
+        && let Some(k) = b.cues_pos
+    {
+        let buffer = fetch_range(downloader, url, k, k + MAX_CUES_BYTES - 1).await?;
+        let mut c = Parser::resume(b.clone(), k);
+        c.feed(&buffer);
+        // What follows the Cues (Tags etc.) may be incomplete; only the cues are taken.
+        let _ = c.next_block();
+        b.cues = c.info().cues.clone();
+        info!(cues = b.cues.len(), "Cues at the end of the file read");
+    }
+    let (_, pos) = b
+        .find_cue(target_ms)
+        .ok_or("first cluster position unknown")?;
+    Ok((b, pos))
 }

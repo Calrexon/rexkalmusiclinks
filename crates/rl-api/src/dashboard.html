@@ -1,0 +1,1004 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0d0d0b">
+  <title>RezaletLink · Dashboard</title>
+  <script>
+    (() => {
+      let theme = "dark";
+      try { theme = localStorage.getItem("rezaletlink-dashboard-theme") || "dark"; } catch {}
+      document.documentElement.classList.toggle("light", theme === "light");
+    })();
+  </script>
+  <style>
+    :root {
+      color-scheme: dark;
+      --shell: #0d0d0b;
+      --surface: #131311;
+      --raised: #1c1c18;
+      --inset: #0a0a09;
+      --line: #272720;
+      --line-strong: #45453a;
+      --text: #f2eee4;
+      --text-2: #d6d0c2;
+      --muted: #a39c8c;
+      --faint: #7c7668;
+      --brand: #ff6b3d;
+      --brand-ink: #ff8a63;
+      --brand-wash: rgb(255 107 61 / .14);
+      --ok: #8fce5f;
+      --warn: #e0a33a;
+      --bad: #ff665c;
+      --chip: #1c1c18;
+      --shadow: 8px 8px 0 rgb(0 0 0 / .55);
+      --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, "Times New Roman", serif;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      font: .875rem/1.5 var(--sans);
+      background: var(--shell);
+      color: var(--text);
+      -webkit-font-smoothing: antialiased;
+    }
+    html.light {
+      color-scheme: light;
+      --shell: #f2efe6;
+      --surface: #fbf9f3;
+      --raised: #f5f1e7;
+      --inset: #eae5d7;
+      --line: #d8d2c2;
+      --line-strong: #a89f8a;
+      --text: #16150f;
+      --text-2: #3a372e;
+      --muted: #5c574a;
+      --faint: #827b6b;
+      --brand: #d9471a;
+      --brand-ink: #b8380f;
+      --brand-wash: #f7e3d8;
+      --ok: #3f7d20;
+      --warn: #a15c00;
+      --bad: #c22b2b;
+      --chip: #ece6d8;
+      --shadow: 8px 8px 0 rgb(22 21 15 / .16);
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body { margin: 0; width: 100%; }
+    body { min-height: 100dvh; display: flex; flex-direction: column; background: var(--shell); }
+    button, input, select { font: inherit; letter-spacing: inherit; color: inherit; }
+    button { cursor: pointer; }
+    a { color: var(--brand-ink); }
+    ::selection { background: var(--brand); color: #fff; }
+    header {
+      position: sticky; top: 0; z-index: 20; display: flex; align-items: center; justify-content: space-between;
+      gap: 1rem; height: 3.5rem; padding: 0 clamp(1rem, 3vw, 2.5rem);
+      background: var(--shell); border-bottom: 1px solid var(--line-strong);
+    }
+    .brand { display: flex; align-items: center; gap: .65rem; min-width: 0; }
+    .brand-mark {
+      width: 1.85rem; height: 1.85rem; flex: none; display: grid; place-items: center;
+      background: var(--brand); color: #fff; font: 700 1rem/1 var(--serif);
+    }
+    .brand-name { display: flex; align-items: baseline; gap: .4rem; font: 600 1.05rem/1 var(--serif); white-space: nowrap; }
+    .brand-sep { color: var(--brand); font-weight: 400; }
+    .brand-sub { color: var(--faint); font: 400 .7rem/1 var(--mono); text-transform: uppercase; letter-spacing: .12em; }
+    .header-right { display: flex; align-items: center; gap: .5rem; }
+    .badge {
+      display: inline-flex; align-items: center; gap: .4rem; height: 1.6rem; padding: 0 .5rem;
+      border: 1px solid var(--line-strong); background: transparent;
+      font: 500 .65rem/1 var(--mono); text-transform: uppercase; letter-spacing: .1em; white-space: nowrap; color: var(--muted);
+      transition: color .2s, border-color .2s, background-color .2s;
+    }
+    .badge .dot { width: .4rem; height: .4rem; background: var(--faint); }
+    .badge.online { color: var(--ok); border-color: var(--ok); background: color-mix(in srgb, var(--ok) 10%, transparent); }
+    .badge.online .dot { background: var(--ok); }
+    .badge.offline { color: var(--bad); border-color: var(--bad); background: color-mix(in srgb, var(--bad) 10%, transparent); }
+    .badge.offline .dot { background: var(--bad); }
+    button.ghost {
+      background: transparent; border: 1px solid transparent; color: var(--faint); border-radius: 0;
+      height: 1.9rem; padding: 0 .55rem; font: 500 .68rem/1 var(--mono); text-transform: uppercase; letter-spacing: .08em;
+    }
+    button.ghost:hover { color: var(--text); border-color: var(--line-strong); }
+    button.ghost[aria-pressed="true"] { color: var(--brand-ink); border-color: var(--brand); background: var(--brand-wash); }
+    button.primary {
+      background: var(--brand); color: #fff; border: 1px solid var(--brand); border-radius: 0;
+      height: 2.5rem; padding: 0 1rem; font: 600 .72rem/1 var(--mono); text-transform: uppercase; letter-spacing: .1em;
+    }
+    button.primary:hover { background: var(--brand-ink); border-color: var(--brand-ink); }
+    button.secondary {
+      background: transparent; border: 1px solid var(--line-strong); border-radius: 0;
+      height: 1.9rem; padding: 0 .6rem; font: 500 .68rem/1 var(--mono); text-transform: uppercase; letter-spacing: .08em; color: var(--text-2);
+    }
+    button.secondary:hover { border-color: var(--text); color: var(--text); }
+    button.secondary[aria-pressed="true"] { background: var(--text); border-color: var(--text); color: var(--shell); }
+    button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+    button:disabled { opacity: .5; cursor: default; }
+    main { flex: 1 0 auto; width: 100%; max-width: 84rem; margin: 0 auto; padding: 1.75rem clamp(1rem, 3vw, 2.5rem) 2.75rem; }
+    #login {
+      width: min(25rem, 100%); margin: clamp(1.5rem, 9vh, 5rem) auto 0; padding: 0;
+      background: var(--surface); border: 1px solid var(--line-strong); border-top: 4px solid var(--brand); box-shadow: var(--shadow);
+    }
+    #login[hidden] { display: none; }
+    .login-sheet { padding: 1.6rem 1.4rem 1.4rem; }
+    .eyebrow { margin: 0; color: var(--brand-ink); font: 600 .66rem/1.4 var(--mono); text-transform: uppercase; letter-spacing: .14em; }
+    h1 { margin: .55rem 0 0; font: 500 1.85rem/1.1 var(--serif); letter-spacing: -.01em; }
+    .lede { margin: .6rem 0 1.25rem; color: var(--muted); font-size: .8125rem; }
+    label.field { display: block; margin-bottom: .4rem; color: var(--text-2); font: 500 .64rem/1.4 var(--mono); text-transform: uppercase; letter-spacing: .1em; }
+    input[type="password"], input[type="text"], select {
+      width: 100%; height: 2.5rem; padding: 0 .7rem; border-radius: 0;
+      background: var(--inset); border: 1px solid var(--line-strong); color: var(--text); font-family: var(--mono);
+    }
+    input[type="password"], input[type="text"] { font-size: 16px; }
+    input::placeholder { color: var(--faint); }
+    input:hover, select:hover { border-color: var(--text-2); }
+    #login-error { min-height: 1.2rem; margin: .5rem 0 0; color: var(--bad); font-size: .8125rem; font-weight: 500; }
+    #dashboard { display: none; flex-direction: column; gap: 1.25rem; }
+    #dashboard.active { display: flex; }
+    .toolbar { display: flex; align-items: flex-end; justify-content: space-between; gap: .75rem; flex-wrap: wrap; padding-bottom: .9rem; border-bottom: 1px solid var(--line); }
+    .page-title { margin: 0; font: 500 1.95rem/1.05 var(--serif); letter-spacing: -.015em; }
+    .page-sub { margin: .4rem 0 0; color: var(--faint); font-size: .78rem; }
+    .page-sub span { color: var(--text-2); font-family: var(--mono); font-size: .72rem; }
+    .toolbar-right { display: flex; align-items: center; gap: .4rem; flex-wrap: wrap; }
+    .control-label { color: var(--faint); font: 500 .62rem/1 var(--mono); text-transform: uppercase; letter-spacing: .1em; }
+    .segmented { display: inline-flex; border: 1px solid var(--line-strong); background: transparent; }
+    .segmented button {
+      height: 1.75rem; padding: 0 .55rem; border: 0; border-right: 1px solid var(--line); background: transparent;
+      color: var(--muted); font: 500 .66rem/1 var(--mono); letter-spacing: .02em;
+    }
+    .segmented button:last-child { border-right: 0; }
+    .segmented button:hover { color: var(--text); }
+    .segmented button[aria-pressed="true"] { background: var(--text); color: var(--shell); }
+    .kpis {
+      display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 1px;
+      background: var(--line); border: 1px solid var(--line);
+    }
+    .kpi { padding: .85rem .95rem; background: var(--surface); min-width: 0; }
+    .kpi-label { color: var(--faint); font: 600 .62rem/1.4 var(--mono); text-transform: uppercase; letter-spacing: .12em; }
+    .kpi-value { margin-top: .35rem; font: 600 1.55rem/1.1 var(--serif); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .kpi-sub { margin-top: .3rem; color: var(--faint); font: .68rem/1.4 var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .charts {
+      display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px;
+      background: var(--line); border: 1px solid var(--line);
+    }
+    .card { background: var(--surface); min-width: 0; }
+    .chart { display: flex; flex-direction: column; padding: .95rem 1rem .7rem; height: 240px; overflow: hidden; }
+    .chart-head { display: flex; align-items: flex-start; justify-content: space-between; gap: .5rem; }
+    .chart-title { margin: 0; font: 600 .66rem/1.5 var(--mono); text-transform: uppercase; letter-spacing: .12em; color: var(--muted); }
+    .chart-current { margin-top: .35rem; font: 600 1.35rem/1.15 var(--mono); font-variant-numeric: tabular-nums; }
+    .chart-current .secondary { color: var(--faint); font-weight: 400; font-size: .7rem; }
+    .chart-meta { color: var(--faint); font: .66rem/1.5 var(--mono); text-align: right; font-variant-numeric: tabular-nums; }
+    canvas { display: block; flex: 1 1 0%; width: 100%; min-height: 0; margin-top: .45rem; }
+    .legend { display: flex; flex-wrap: wrap; gap: .35rem .85rem; margin-top: .35rem; color: var(--faint); font: .64rem/1.4 var(--mono); text-transform: uppercase; letter-spacing: .06em; }
+    .legend span { display: inline-flex; align-items: center; gap: .35rem; }
+    .legend i { width: 12px; height: 2px; background: var(--legend); }
+    .two-col {
+      display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1px;
+      background: var(--line); border: 1px solid var(--line);
+    }
+    .card-pad { padding: 1rem 1.05rem; }
+    .card-title { display: flex; align-items: center; gap: .5rem; margin: 0 0 .75rem; font: 600 .78rem/1.4 var(--mono); text-transform: uppercase; letter-spacing: .1em; }
+    .card-title::before { content: ""; width: .5rem; height: .5rem; background: var(--brand); flex: none; }
+    .metric-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; }
+    .metric { padding: .5rem .6rem; background: var(--inset); border: 1px solid var(--line); min-width: 0; }
+    .metric .k { color: var(--faint); font: 500 .6rem/1.4 var(--mono); text-transform: uppercase; letter-spacing: .08em; }
+    .metric .v { margin-top: .2rem; font: 600 .95rem/1.2 var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .metric .v.good { color: var(--ok); }
+    .metric .v.warn { color: var(--warn); }
+    .metric .v.bad { color: var(--bad); }
+    .clients { margin-top: .75rem; display: flex; flex-wrap: wrap; gap: .35rem; }
+    .pill { display: inline-flex; align-items: center; gap: .3rem; padding: .16rem .42rem; background: transparent; border: 1px solid var(--line-strong); color: var(--muted); font: .66rem/1.4 var(--mono); }
+    .list { display: flex; flex-direction: column; max-height: 255px; overflow: auto; }
+    .row-item { display: flex; align-items: baseline; gap: .6rem; padding: .45rem .1rem; border-bottom: 1px solid var(--line); min-width: 0; }
+    .row-item:last-child { border-bottom: 0; }
+    .row-item:hover { background: var(--raised); }
+    .row-item .time { color: var(--faint); font: .64rem/1.4 var(--mono); flex: none; }
+    .row-item .title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .8125rem; font-weight: 500; }
+    .row-item .sub { color: var(--faint); font: .66rem/1.4 var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .source { flex: none; font: 600 .6rem/1.4 var(--mono); text-transform: uppercase; letter-spacing: .08em; padding: .05rem .35rem; color: var(--brand-ink); border: 1px solid color-mix(in srgb, var(--brand) 45%, transparent); }
+    .empty { color: var(--faint); font-size: .8125rem; padding: .8rem .1rem; }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: .8125rem; }
+    th {
+      text-align: left; color: var(--faint); font: 600 .6rem/1.4 var(--mono); text-transform: uppercase; letter-spacing: .1em;
+      padding: .5rem .55rem; border-bottom: 1px solid var(--line-strong); white-space: nowrap;
+    }
+    td { padding: .6rem .55rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+    tbody tr:hover { background: var(--raised); }
+    tr:last-child td { border-bottom: 0; }
+    td.mono { font-family: var(--mono); font-size: .72rem; white-space: nowrap; color: var(--text-2); }
+    .track-cell { min-width: 220px; max-width: 380px; }
+    .track-title { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .track-sub { color: var(--faint); font: .66rem/1.4 var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .state { display: inline-flex; align-items: center; gap: .35rem; font: 500 .68rem/1.4 var(--mono); text-transform: uppercase; letter-spacing: .04em; white-space: nowrap; }
+    .state::before { content: ""; width: .4rem; height: .4rem; background: var(--faint); }
+    .state.playing { color: var(--ok); }
+    .state.playing::before { background: var(--ok); }
+    .state.paused { color: var(--warn); }
+    .state.paused::before { background: var(--warn); }
+    .state.idle { color: var(--faint); }
+    .logs-head { display: flex; align-items: center; justify-content: space-between; gap: .6rem; flex-wrap: wrap; margin-bottom: .7rem; }
+    .logs-head .card-title { margin: 0; }
+    .logs-controls { display: flex; align-items: center; gap: .45rem; flex-wrap: wrap; }
+    .logs-controls input[type="text"] { width: 12rem; height: 1.9rem; padding: 0 .5rem; font-size: .74rem; }
+    .logs-controls select { width: auto; height: 1.9rem; padding: 0 .4rem; font-size: .7rem; }
+    .check { display: inline-flex; align-items: center; gap: .3rem; color: var(--muted); font: .66rem/1.4 var(--mono); text-transform: uppercase; letter-spacing: .04em; user-select: none; }
+    .check input { accent-color: var(--brand); }
+    #logs {
+      height: 320px; overflow: auto; border: 1px solid var(--line-strong); background: #0b0b09; color: #e2dccd;
+      padding: .5rem .6rem; font: .74rem/1.55 var(--mono);
+    }
+    .log-line { display: flex; gap: .55rem; padding: .08rem 0; white-space: pre-wrap; word-break: break-word; }
+    .log-time { color: #7c7668; flex: none; }
+    .log-level { flex: none; width: 2.9rem; font-weight: 700; }
+    .log-level.INFO { color: #6fb3e0; }
+    .log-level.WARN { color: #e0a33a; }
+    .log-level.ERROR { color: #ff665c; }
+    .log-level.DEBUG, .log-level.TRACE { color: #7c7668; }
+    .log-target { color: #ff8a63; flex: none; max-width: 16rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .log-msg { color: #e2dccd; }
+    .credit { margin: 1.2rem 0 0; text-align: center; font: 500 .68rem/1.5 var(--mono); color: var(--muted); }
+    #toast {
+      position: fixed; right: 1rem; bottom: 1rem; z-index: 50; padding: .55rem .8rem;
+      background: var(--text); color: var(--shell); border: 1px solid var(--text); box-shadow: var(--shadow);
+      font: 500 .7rem/1.4 var(--mono); letter-spacing: .04em;
+      opacity: 0; transform: translateY(6px); pointer-events: none; transition: opacity .15s, transform .15s;
+    }
+    #toast.show { opacity: 1; transform: none; }
+    #logs::-webkit-scrollbar, .list::-webkit-scrollbar { width: 8px; height: 8px; }
+    #logs::-webkit-scrollbar-thumb { background: #3a3a30; }
+    @media (max-width: 1150px) {
+      .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    }
+    @media (max-width: 900px) {
+      .charts, .two-col { grid-template-columns: 1fr; }
+      main { padding: 1.1rem; }
+      .page-title { font-size: 1.65rem; }
+    }
+    @media (max-width: 600px) {
+      .brand-sub, .brand-sep { display: none; }
+      .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .toolbar-right { width: 100%; }
+      #logout span, #pause span, #refresh span { display: none; }
+      .logs-controls input[type="text"] { width: 9rem; }
+    }
+    @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; } }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">R</div>
+      <div class="brand-name">RezaletLink<span class="brand-sep">/</span><span class="brand-sub">Dashboard</span></div>
+    </div>
+    <div class="header-right">
+      <div class="badge" id="connection" role="status" aria-label="Disconnected"><span class="dot"></span><span id="connection-text">Disconnected</span></div>
+      <button class="ghost" id="theme-toggle" type="button" title="Switch theme">Theme</button>
+    </div>
+  </header>
+
+  <main>
+    <form id="login" autocomplete="off">
+      <div class="login-sheet">
+        <p class="eyebrow">Admin dashboard</p>
+        <h1>Open your node</h1>
+        <p class="lede">Enter the <strong>dashboard password</strong>. It is separate from the RezaletLink node password used by your bot.</p>
+        <label class="field" for="password">Dashboard password</label>
+        <input id="password" type="password" autocomplete="current-password" placeholder="••••••••" required>
+        <div id="login-error" role="status" aria-live="polite"></div>
+        <button class="primary" type="submit" style="width:100%">Connect</button>
+      </div>
+    </form>
+
+    <section id="dashboard" aria-label="RezaletLink dashboard">
+      <div class="toolbar">
+        <div>
+          <h1 class="page-title">Node overview</h1>
+          <p class="page-sub">Live from process memory · <span id="last-update">Waiting for stats</span></p>
+        </div>
+        <div class="toolbar-right">
+          <span class="control-label">Update every</span>
+          <div class="segmented" role="group" aria-label="Refresh interval">
+            <button type="button" data-interval="500" aria-pressed="false">500 ms</button>
+            <button type="button" data-interval="1000" aria-pressed="true">1 s</button>
+            <button type="button" data-interval="2000" aria-pressed="false">2 s</button>
+            <button type="button" data-interval="5000" aria-pressed="false">5 s</button>
+          </div>
+          <button class="secondary" id="pause" type="button" aria-pressed="false" title="Pause live updates"><span>Pause</span></button>
+          <button class="secondary" id="refresh" type="button" title="Fetch now"><span>Refresh</span></button>
+          <button class="ghost" id="logout" type="button" title="Disconnect"><span>Disconnect</span></button>
+        </div>
+      </div>
+
+      <div class="kpis">
+        <div class="card kpi"><div class="kpi-label">Uptime</div><div class="kpi-value" id="kpi-uptime">-</div><div class="kpi-sub" id="kpi-version">-</div></div>
+        <div class="card kpi"><div class="kpi-label">Players</div><div class="kpi-value" id="kpi-players">-</div><div class="kpi-sub" id="kpi-sessions">-</div></div>
+        <div class="card kpi"><div class="kpi-label">Playing</div><div class="kpi-value" id="kpi-playing">-</div><div class="kpi-sub">not paused</div></div>
+        <div class="card kpi"><div class="kpi-label">Memory</div><div class="kpi-value" id="kpi-memory">-</div><div class="kpi-sub" id="kpi-memory-sub">-</div></div>
+        <div class="card kpi"><div class="kpi-label">CPU</div><div class="kpi-value" id="kpi-cpu">-</div><div class="kpi-sub" id="kpi-cpu-sub">-</div></div>
+        <div class="card kpi"><div class="kpi-label">Cache entries</div><div class="kpi-value" id="kpi-cache">-</div><div class="kpi-sub" id="kpi-tracks-started">-</div></div>
+      </div>
+
+      <div class="charts">
+        <article class="card chart">
+          <div class="chart-head">
+            <div><h2 class="chart-title">CPU load</h2><div class="chart-current" id="cpu-current">-</div></div>
+            <div class="chart-meta"><div>60 seconds</div><div id="cpu-cores">-</div></div>
+          </div>
+          <canvas id="cpu-chart" aria-label="CPU load over time"></canvas>
+          <div class="legend"><span><i style="--legend:#ff6b3d"></i>Process</span><span><i style="--legend:#4ea8de"></i>System</span></div>
+        </article>
+        <article class="card chart">
+          <div class="chart-head">
+            <div><h2 class="chart-title">Memory</h2><div class="chart-current" id="memory-current">-</div></div>
+            <div class="chart-meta"><div>60 seconds</div><div id="memory-total">-</div></div>
+          </div>
+          <canvas id="memory-chart" aria-label="Memory over time"></canvas>
+          <div class="legend"><span><i style="--legend:#7ac74f"></i>RSS</span><span><i style="--legend:#e0a33a"></i>Committed</span></div>
+        </article>
+        <article class="card chart">
+          <div class="chart-head">
+            <div><h2 class="chart-title">Players</h2><div class="chart-current" id="players-current">-</div></div>
+            <div class="chart-meta"><div>60 seconds</div><div id="players-sessions">-</div></div>
+          </div>
+          <canvas id="player-chart" aria-label="Players over time"></canvas>
+          <div class="legend"><span><i style="--legend:#4ea8de"></i>Active</span><span><i style="--legend:#7ac74f"></i>Playing</span></div>
+        </article>
+        <article class="card chart">
+          <div class="chart-head">
+            <div><h2 class="chart-title">Audio frames</h2><div class="chart-current" id="frames-current">-</div></div>
+            <div class="chart-meta"><div>60 seconds</div><div>last full minute</div></div>
+          </div>
+          <canvas id="frames-chart" aria-label="Audio frames over time"></canvas>
+          <div class="legend"><span><i style="--legend:#7ac74f"></i>Sent</span><span><i style="--legend:#d96a8b"></i>Nulled</span><span><i style="--legend:#e0a33a"></i>Deficit</span></div>
+        </article>
+      </div>
+
+      <div class="two-col">
+        <article class="card card-pad">
+          <h2 class="card-title">YouTube &amp; counters</h2>
+          <div class="metric-grid" id="youtube-metrics"></div>
+          <div class="clients" id="youtube-clients"></div>
+        </article>
+        <article class="card card-pad">
+          <h2 class="card-title">Recent tracks</h2>
+          <div class="list" id="recent-tracks"></div>
+        </article>
+      </div>
+
+      <article class="card card-pad">
+        <h2 class="card-title">Active players</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Guild</th><th>Session</th><th>Track</th><th>State</th><th>Position</th><th>Volume</th><th>Ping</th><th>Filters</th><th>Frames</th></tr>
+            </thead>
+            <tbody id="players-body"></tbody>
+          </table>
+        </div>
+      </article>
+
+      <article class="card card-pad">
+        <div class="logs-head">
+          <h2 class="card-title" style="margin:0">Live logs</h2>
+          <div class="logs-controls">
+            <select id="log-level" aria-label="Log level">
+              <option value="">All levels</option>
+              <option value="INFO">Info</option>
+              <option value="WARN">Warn</option>
+              <option value="ERROR">Error</option>
+            </select>
+            <input id="log-search" type="text" placeholder="Search logs…" aria-label="Search logs">
+            <label class="check"><input id="log-player-only" type="checkbox"> Player only</label>
+            <button class="secondary" id="log-pause" type="button" aria-pressed="false">Pause</button>
+            <label class="check"><input id="log-autoscroll" type="checkbox" checked> Auto-scroll</label>
+            <button class="ghost" id="log-clear" type="button">Clear view</button>
+          </div>
+        </div>
+        <div id="logs" role="log" aria-live="off"></div>
+      </article>
+    </section>
+    <footer class="credit">RezaletLink Dashboard · design adapted from WhimsLink</footer>
+  </main>
+  <div id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    (() => {
+      "use strict";
+
+      const $ = id => document.getElementById(id);
+      const login = $("login");
+      const dashboard = $("dashboard");
+      const passwordInput = $("password");
+      const loginError = $("login-error");
+      const connection = $("connection");
+      const connectionText = $("connection-text");
+      const lastUpdate = $("last-update");
+      const pauseButton = $("pause");
+      const themeButton = $("theme-toggle");
+      const toastEl = $("toast");
+      const logsEl = $("logs");
+      const logLevel = $("log-level");
+      const logSearch = $("log-search");
+      const logPlayerOnly = $("log-player-only");
+      const logPause = $("log-pause");
+      const logAutoScroll = $("log-autoscroll");
+
+      const PRESETS = [500, 1000, 2000, 5000];
+      const WINDOW_MS = 60000;
+      const MAX_POINTS = 2400;
+      const MAX_LOG_LINES = 600;
+      let refreshMs = 1000;
+      let password = sessionStorage.getItem("rezaletlink-dashboard-password") || "";
+      let timer = null;
+      let loopGeneration = 0;
+      let refreshing = false;
+      let paused = false;
+      let logsPaused = false;
+      let lastSeq = 0;
+      let logs = [];
+      let logFetched = false;
+      let toastTimer = null;
+      const history = { cpu: [], ram: [], players: [], frames: [] };
+      const sampleNotes = [];
+
+      const fmtBytes = bytes => {
+        if (!Number.isFinite(bytes)) return "-";
+        const units = ["B", "KiB", "MiB", "GiB", "TiB"];
+        let v = bytes, i = 0;
+        while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
+        return `${v.toFixed(i ? 1 : 0)} ${units[i]}`;
+      };
+      const fmtUptime = ms => {
+        let s = Math.floor((ms || 0) / 1000);
+        const d = Math.floor(s / 86400); s %= 86400;
+        const h = Math.floor(s / 3600); s %= 3600;
+        const m = Math.floor(s / 60); s %= 60;
+        if (d > 0) return `${d}d ${h}h ${m}m`;
+        if (h > 0) return `${h}h ${m}m ${s}s`;
+        if (m > 0) return `${m}m ${s}s`;
+        return `${s}s`;
+      };
+      const fmtMs = ms => {
+        if (!Number.isFinite(ms)) return "-";
+        const total = Math.max(0, Math.floor(ms / 1000));
+        const h = Math.floor(total / 3600);
+        const m = Math.floor((total % 3600) / 60);
+        const s = total % 60;
+        return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}` : `${m}:${String(s).padStart(2, "0")}`;
+      };
+      const fmtTime = ms => new Date(ms).toLocaleTimeString();
+      const fmtNum = n => Number(n || 0).toLocaleString();
+      const text = (tag, className, value) => {
+        const el = document.createElement(tag);
+        if (className) el.className = className;
+        if (value !== undefined && value !== null) el.textContent = String(value);
+        return el;
+      };
+      const clear = el => { while (el.firstChild) el.removeChild(el.firstChild); };
+      const showToast = message => {
+        toastEl.textContent = message;
+        toastEl.classList.add("show");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => toastEl.classList.remove("show"), 2200);
+      };
+      const setConnection = (state, label) => {
+        connection.classList.toggle("online", state === "online");
+        connection.classList.toggle("offline", state === "offline");
+        connectionText.textContent = label;
+        connection.setAttribute("aria-label", label);
+      };
+
+      function applyTheme() {
+        const light = document.documentElement.classList.contains("light");
+        themeButton.textContent = light ? "Dark" : "Light";
+        document.querySelector('meta[name="theme-color"]').setAttribute("content", light ? "#f2efe6" : "#0d0d0b");
+        drawCharts();
+      }
+      themeButton.addEventListener("click", () => {
+        const light = document.documentElement.classList.toggle("light");
+        try { localStorage.setItem("rezaletlink-dashboard-theme", light ? "light" : "dark"); } catch {}
+        applyTheme();
+      });
+
+      function addPoint(series, point) {
+        series.push(point);
+        const cutoff = point[0] - WINDOW_MS;
+        while (series.length > 1 && series[1][0] < cutoff) series.shift();
+        if (series.length > MAX_POINTS) series.splice(0, series.length - MAX_POINTS);
+      }
+      function niceCeil(value) {
+        if (!(value > 0)) return 1;
+        const power = 10 ** Math.floor(Math.log10(value));
+        const scaled = value / power;
+        return (scaled <= 1 ? 1 : scaled <= 2 ? 2 : scaled <= 2.5 ? 2.5 : scaled <= 5 ? 5 : 10) * power;
+      }
+      function palette() {
+        const light = document.documentElement.classList.contains("light");
+        return light
+          ? { text: "#827b6b", grid: "#e3ddcd", axis: "#a89f8a", dot: "#fbf9f3", brand: "#d9471a" }
+          : { text: "#7c7668", grid: "#22221c", axis: "#3a3a30", dot: "#131311", brand: "#ff6b3d" };
+      }
+      function drawChart(canvasId, lines, colors, maxValue, opts = {}) {
+        const canvas = $(canvasId);
+        const box = canvas.getBoundingClientRect();
+        if (!box.width || !box.height) return;
+        const theme = palette();
+        const ratio = window.devicePixelRatio || 1;
+        const pw = Math.floor(box.width * ratio), ph = Math.floor(box.height * ratio);
+        if (canvas.width !== pw || canvas.height !== ph) { canvas.width = pw; canvas.height = ph; }
+        const ctx = canvas.getContext("2d");
+        ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+        ctx.clearRect(0, 0, box.width, box.height);
+        const width = box.width, height = box.height;
+        const pad = { left: 44, right: 6, top: 8, bottom: 6 };
+        const plot = { x: pad.left, y: pad.top, width: Math.max(1, width - pad.left - pad.right), height: Math.max(1, height - pad.top - pad.bottom) };
+        ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
+        ctx.textBaseline = "middle";
+        maxValue = Math.max(0.1, maxValue);
+        for (let n = 0; n <= 4; n++) {
+          const y = Math.round(plot.y + plot.height * n / 4) + .5;
+          ctx.strokeStyle = n === 4 ? theme.axis : theme.grid;
+          ctx.beginPath(); ctx.moveTo(plot.x, y); ctx.lineTo(width - pad.right, y); ctx.stroke();
+          if (n < 4) {
+            ctx.fillStyle = theme.text;
+            ctx.textAlign = "right";
+            ctx.fillText((maxValue * (1 - n / 4)).toFixed(opts.precision ?? (maxValue < 1 ? 2 : maxValue < 10 ? 1 : 0)), plot.x - 7, y);
+          }
+        }
+        const all = lines.flatMap(line => line.map(p => p[0]));
+        if (!all.length) return;
+        const end = Math.max(0, ...all);
+        const start = end - WINDOW_MS;
+        const xy = ([time, value]) => [
+          plot.x + plot.width * Math.min(1, Math.max(0, (time - start) / WINDOW_MS)),
+          plot.y + plot.height * (1 - Math.min(maxValue, Math.max(0, value)) / maxValue)
+        ];
+        lines.forEach((points, index) => {
+          if (!points.length) return;
+          const color = colors[index % colors.length];
+          ctx.beginPath();
+          ctx.strokeStyle = color;
+          ctx.lineWidth = 1.7;
+          ctx.lineJoin = "round";
+          ctx.lineCap = "round";
+          points.forEach((p, i) => {
+            const [x, y] = xy(p);
+            if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+          });
+          ctx.stroke();
+          if (index === 0) {
+            ctx.lineTo(xy(points[points.length - 1])[0], plot.y + plot.height);
+            ctx.lineTo(xy(points[0])[0], plot.y + plot.height);
+            ctx.closePath();
+            const grad = ctx.createLinearGradient(0, plot.y, 0, plot.y + plot.height);
+            const rgb = color.match(/\w\w/g).map(h => parseInt(h, 16)).join(", ");
+            grad.addColorStop(0, `rgba(${rgb}, .14)`);
+            grad.addColorStop(1, `rgba(${rgb}, 0)`);
+            ctx.fillStyle = grad;
+            ctx.fill();
+          }
+          const [x, y] = xy(points[points.length - 1]);
+          ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI * 2); ctx.fillStyle = theme.dot; ctx.fill();
+          ctx.beginPath(); ctx.arc(x, y, 2.2, 0, Math.PI * 2); ctx.fillStyle = color; ctx.fill();
+        });
+      }
+      let redrawQueued = false;
+      function queueRedraw() {
+        if (redrawQueued) return;
+        redrawQueued = true;
+        requestAnimationFrame(() => { redrawQueued = false; drawCharts(); });
+      }
+      function drawCharts() {
+        const theme = palette();
+        const colors = [theme.brand, "#4ea8de", "#7ac74f", "#d96a8b", "#e0a33a"];
+        const vals = s => s.map(p => p[1]);
+        const cpuMax = Math.min(100, niceCeil(Math.max(1, ...vals(history.cpu)) * 1.15));
+        drawChart("cpu-chart", [history.cpu.map(p => [p[0], p[1][0]]), history.cpu.map(p => [p[0], p[1][1]])], [colors[0], colors[1]], cpuMax, { precision: 0 });
+        const ramMax = niceCeil(Math.max(1, ...history.ram.flatMap(p => p[1])) * 1.15);
+        drawChart("memory-chart", [history.ram.map(p => [p[0], p[1][0]]), history.ram.map(p => [p[0], p[1][1]])], ["#7ac74f", "#e0a33a"], ramMax, { precision: 0 });
+        const playerMax = niceCeil(Math.max(1, ...history.players.flatMap(p => p[1])) * 1.15);
+        drawChart("player-chart", [history.players.map(p => [p[0], p[1][0]]), history.players.map(p => [p[0], p[1][1]])], ["#4ea8de", "#7ac74f"], playerMax, { precision: playerMax < 5 ? 1 : 0 });
+        const frameMax = niceCeil(Math.max(1, ...history.frames.flatMap(p => p[1])) * 1.15);
+        drawChart("frames-chart", [
+          history.frames.map(p => [p[0], p[1][0]]),
+          history.frames.map(p => [p[0], p[1][1]]),
+          history.frames.map(p => [p[0], p[1][2]])
+        ], ["#7ac74f", "#d96a8b", "#e0a33a"], frameMax, { precision: 0 });
+      }
+
+      async function apiFetch(path) {
+        const response = await fetch(path, {
+          headers: { Authorization: password },
+          cache: "no-store"
+        });
+        if (response.status === 401) {
+          const err = new Error("Wrong dashboard password.");
+          err.unauthorized = true;
+          throw err;
+        }
+        if (!response.ok) throw new Error(`Request failed (${response.status}).`);
+        return response.json();
+      }
+
+      function updateRefreshControl() {
+        document.querySelectorAll("[data-interval]").forEach(button => {
+          button.setAttribute("aria-pressed", String(Number(button.dataset.interval) === refreshMs));
+        });
+        sampleNotes.forEach(note => { note.textContent = refreshMs < 1000 ? `${refreshMs} ms` : `${refreshMs / 1000} s`; });
+      }
+      function schedule() {
+        clearTimeout(timer);
+        const generation = ++loopGeneration;
+        if (!password || paused) return;
+        const loop = async () => {
+          const startedAt = Date.now();
+          await poll();
+          if (!password || paused || generation !== loopGeneration) return;
+          timer = setTimeout(loop, Math.max(0, refreshMs - (Date.now() - startedAt)));
+        };
+        timer = setTimeout(loop, refreshMs);
+      }
+      async function poll() {
+        await refreshStats();
+        if (!logsPaused) await refreshLogs();
+      }
+
+      function setMetric(parent, label, value, cls) {
+        const m = text("div", "metric");
+        m.appendChild(text("div", "k", label));
+        m.appendChild(text("div", `v${cls ? " " + cls : ""}`, value));
+        parent.appendChild(m);
+      }
+
+      function renderStats(stats) {
+        const cpu = stats.cpu || {};
+        const memory = stats.memory || {};
+        const counters = stats.counters || {};
+        const yt = counters.youtube || {};
+        const players = stats.players || 0;
+        const playing = stats.playingPlayers || 0;
+        const now = Date.now();
+        const cpuPct = Math.max(0, (cpu.processLoad || 0) * 100);
+        const sysPct = Math.max(0, (cpu.systemLoad || 0) * 100);
+        const used = memory.used || 0;
+        const allocated = memory.allocated || 0;
+
+        $("kpi-uptime").textContent = fmtUptime(stats.uptime);
+        $("kpi-version").textContent = `v${stats.version || "-"}`;
+        $("kpi-players").textContent = fmtNum(players);
+        $("kpi-sessions").textContent = `${fmtNum(stats.sessions || 0)} sessions`;
+        $("kpi-playing").textContent = fmtNum(playing);
+        $("kpi-memory").textContent = fmtBytes(used);
+        $("kpi-memory-sub").textContent = `${fmtBytes(allocated)} committed`;
+        $("kpi-cpu").textContent = `${cpuPct.toFixed(2)}%`;
+        $("kpi-cpu-sub").textContent = `${cpu.cores || "-"} cores · system ${sysPct.toFixed(1)}%`;
+        $("kpi-cache").textContent = fmtNum(stats.cacheEntries || 0);
+        $("kpi-tracks-started").textContent = `${fmtNum(counters.tracksStarted || 0)} tracks started`;
+
+        $("cpu-current").innerHTML = `${cpuPct.toFixed(2)}% <span class="secondary">process · ${sysPct.toFixed(2)}% system</span>`;
+        $("cpu-cores").textContent = `${cpu.cores || "-"} cores`;
+        $("memory-current").innerHTML = `${fmtBytes(used)} <span class="secondary">RSS · ${fmtBytes(allocated)} committed</span>`;
+        $("memory-total").textContent = `host ${fmtBytes(memory.reservable || 0)}`;
+        $("players-current").innerHTML = `${fmtNum(playing)} <span class="secondary">/ ${fmtNum(players)} active</span>`;
+        $("players-sessions").textContent = `${fmtNum(stats.sessions || 0)} sessions`;
+        const frames = stats.frames || {};
+        $("frames-current").innerHTML = `${fmtNum(frames.sent || 0)} <span class="secondary">sent · ${fmtNum(frames.nulled || 0)} nulled · ${fmtNum(frames.deficit || 0)} deficit</span>`;
+
+        addPoint(history.cpu, [now, [cpuPct, sysPct]]);
+        addPoint(history.ram, [now, [used / 1048576, allocated / 1048576]]);
+        addPoint(history.players, [now, [players, playing]]);
+        addPoint(history.frames, [now, [frames.sent || 0, frames.nulled || 0, Math.max(0, frames.deficit || 0)]]);
+
+        const ytBox = $("youtube-metrics");
+        clear(ytBox);
+        const resolved = yt.resolved || {};
+        setMetric(ytBox, "Direct", fmtNum(resolved.direct), "good");
+        setMetric(ytBox, "Proxy", fmtNum(resolved.proxy));
+        setMetric(ytBox, "Pool", fmtNum(resolved.pool));
+        setMetric(ytBox, "Failed", fmtNum(yt.failed), yt.failed ? "bad" : "");
+        setMetric(ytBox, "Renewals", fmtNum(yt.renewals));
+        setMetric(ytBox, "Holds", fmtNum(yt.holds));
+        setMetric(ytBox, "Queue timeouts", fmtNum(yt.queueTimeouts), yt.queueTimeouts ? "warn" : "");
+        setMetric(ytBox, "Loads", fmtNum(Object.values(counters.loads || {}).reduce((a, b) => a + Number(b || 0), 0)));
+        setMetric(ytBox, "Cache hits", fmtNum(counters.loadCacheHits));
+        setMetric(ytBox, "Exceptions", fmtNum(counters.trackExceptions), counters.trackExceptions ? "bad" : "");
+        setMetric(ytBox, "Stuck", fmtNum(counters.tracksStuck), counters.tracksStuck ? "warn" : "");
+        setMetric(ytBox, "Load failed", fmtNum(counters.tracksLoadFailed), counters.tracksLoadFailed ? "bad" : "");
+        const clientsBox = $("youtube-clients");
+        clear(clientsBox);
+        const clients = yt.byClient || {};
+        const clientEntries = Object.entries(clients);
+        if (clientEntries.length) {
+          clientEntries.forEach(([name, count]) => clientsBox.appendChild(text("span", "pill", `${name}: ${fmtNum(count)}`)));
+        } else {
+          clientsBox.appendChild(text("span", "pill", "No YouTube resolves yet"));
+        }
+        const recoveries = counters.sourceRecoveries || {};
+        Object.entries(recoveries).forEach(([reason, count]) => {
+          if (Number(count) > 0) clientsBox.appendChild(text("span", "pill", `recover ${reason}: ${fmtNum(count)}`));
+        });
+
+        renderPlayers(stats.sessionsDetail || []);
+        renderRecent(stats.recentTracks || []);
+        queueRedraw();
+      }
+
+      function renderPlayers(sessions) {
+        const body = $("players-body");
+        clear(body);
+        const rows = [];
+        sessions.forEach(session => {
+          (session.players || []).forEach(player => rows.push({ session, player }));
+        });
+        if (!rows.length) {
+          const tr = document.createElement("tr");
+          const td = text("td", "empty", "No active players.");
+          td.colSpan = 9;
+          tr.appendChild(td);
+          body.appendChild(tr);
+          return;
+        }
+        rows.forEach(({ session, player }) => {
+          const tr = document.createElement("tr");
+          const track = player.track;
+          const state = player.state || {};
+          const isPlaying = Boolean(track) && !player.paused;
+          let stateText = track ? (player.paused ? "Paused" : "Playing") : "Idle";
+          let stateClass = track ? (player.paused ? "paused" : "playing") : "idle";
+          if (track && !state.connected) { stateText += " · no voice"; stateClass = "paused"; }
+          tr.appendChild(text("td", "mono", player.guildId));
+          const sessTd = document.createElement("td");
+          sessTd.className = "mono";
+          sessTd.textContent = session.client ? `${session.client} · ${session.id.slice(0, 6)}` : session.id.slice(0, 8);
+          sessTd.title = `session ${session.id} / user ${session.user}`;
+          tr.appendChild(sessTd);
+          const trackTd = document.createElement("td");
+          trackTd.className = "track-cell";
+          if (track) {
+            const titleEl = text("div", "track-title", track.title || "Unknown title");
+            titleEl.title = track.uri || track.title || "";
+            trackTd.appendChild(titleEl);
+            trackTd.appendChild(text("div", "track-sub", `${track.author || "Unknown"} · ${track.source || "-"}`));
+          } else {
+            trackTd.appendChild(text("div", "track-sub", "—"));
+          }
+          tr.appendChild(trackTd);
+          const stateTd = document.createElement("td");
+          stateTd.appendChild(text("span", `state ${stateClass}`, stateText));
+          tr.appendChild(stateTd);
+          const position = state.position || 0;
+          const duration = track ? track.durationMs || 0 : 0;
+          const posText = track ? (track.live ? "LIVE" : `${fmtMs(position)} / ${fmtMs(duration)}`) : "—";
+          tr.appendChild(text("td", "mono", posText));
+          tr.appendChild(text("td", "mono", `${player.volume ?? 100}%`));
+          tr.appendChild(text("td", "mono", state.connected && state.ping >= 0 ? `${state.ping} ms` : "—"));
+          const filters = (player.filters || []).filter(Boolean);
+          tr.appendChild(text("td", "mono", filters.length ? filters.join(", ") : "—"));
+          const fr = player.frames;
+          tr.appendChild(text("td", "mono", fr ? `${fmtNum(fr.sent)} / ${fmtNum(fr.nulled)}` : "—"));
+          body.appendChild(tr);
+        });
+      }
+
+      function renderRecent(tracks) {
+        const box = $("recent-tracks");
+        clear(box);
+        if (!tracks.length) {
+          box.appendChild(text("div", "empty", "No tracks started yet."));
+          return;
+        }
+        tracks.slice().reverse().slice(0, 30).forEach(t => {
+          const row = text("div", "row-item");
+          row.appendChild(text("span", "time", fmtTime(t.at)));
+          const wrap = document.createElement("div");
+          wrap.style.flex = "1 1 auto";
+          wrap.style.minWidth = "0";
+          wrap.appendChild(text("div", "title", `${t.title || "Unknown"} — ${t.author || "Unknown"}`));
+          const dur = t.live ? "live" : fmtMs(t.durationMs);
+          wrap.appendChild(text("div", "sub", dur));
+          row.appendChild(wrap);
+          row.appendChild(text("span", "source", t.source || "-"));
+          box.appendChild(row);
+        });
+      }
+
+      function logMatches(entry) {
+        const level = logLevel.value;
+        if (level && entry.level.toUpperCase() !== level) return false;
+        if (logPlayerOnly.checked) {
+          const t = entry.target || "";
+          const isPlayer = t.startsWith("rl_player") || t.startsWith("rl_api::session") || (entry.message || "").startsWith("player:");
+          if (!isPlayer) return false;
+        }
+        const search = logSearch.value.trim().toLowerCase();
+        if (search) {
+          const hay = `${entry.level} ${entry.target} ${entry.message}`.toLowerCase();
+          if (!hay.includes(search)) return false;
+        }
+        return true;
+      }
+      function renderLogs() {
+        const atBottom = logsEl.scrollHeight - logsEl.scrollTop - logsEl.clientHeight < 40;
+        const frag = document.createDocumentFragment();
+        const matched = logs.filter(logMatches).slice(-MAX_LOG_LINES);
+        for (const entry of matched) {
+          const line = text("div", "log-line");
+          line.appendChild(text("span", "log-time", fmtTime(entry.time)));
+          line.appendChild(text("span", `log-level ${entry.level}`, entry.level));
+          line.appendChild(text("span", "log-target", entry.target));
+          line.appendChild(text("span", "log-msg", entry.message));
+          frag.appendChild(line);
+        }
+        clear(logsEl);
+        if (!matched.length) {
+          logsEl.appendChild(text("div", "empty", "No logs match this filter."));
+        } else {
+          logsEl.appendChild(frag);
+        }
+        if (logAutoScroll.checked || atBottom) logsEl.scrollTop = logsEl.scrollHeight;
+      }
+      function appendLogs(entries) {
+        if (!entries.length) return;
+        entries.forEach(entry => logs.push(entry));
+        if (logs.length > 1200) logs.splice(0, logs.length - 1200);
+        renderLogs();
+      }
+      async function refreshLogs() {
+        if (!password) return;
+        try {
+          const query = logFetched ? `?after=${lastSeq}&limit=500` : "?limit=400";
+          const data = await apiFetch(`/dashboard/api/logs${query}`);
+          if (logFetched && data.seq < lastSeq) {
+            logs = [];
+            lastSeq = 0;
+            logFetched = false;
+          }
+          lastSeq = data.seq;
+          logFetched = true;
+          appendLogs(data.logs || []);
+        } catch (error) {
+          if (error.unauthorized) logout(error.message);
+        }
+      }
+
+      async function refreshStats() {
+        if (!password || refreshing) return;
+        refreshing = true;
+        try {
+          const stats = await apiFetch("/dashboard/api/stats");
+          login.hidden = true;
+          dashboard.classList.add("active");
+          if (!paused) setConnection("online", "Live");
+          lastUpdate.textContent = `Updated ${fmtTime(Date.now())}`;
+          renderStats(stats);
+        } catch (error) {
+          if (error.unauthorized) {
+            logout(error.message);
+          } else {
+            setConnection("offline", "Offline");
+            if (dashboard.classList.contains("active")) lastUpdate.textContent = error.message;
+            else loginError.textContent = error.message;
+          }
+        } finally {
+          refreshing = false;
+        }
+      }
+
+      function setPaused(value) {
+        paused = value;
+        pauseButton.setAttribute("aria-pressed", String(paused));
+        pauseButton.querySelector("span").textContent = paused ? "Resume" : "Pause";
+        if (paused) {
+          clearTimeout(timer);
+          setConnection("online", "Paused");
+          lastUpdate.textContent = "Updates paused";
+        } else {
+          if (password) setConnection("online", "Live");
+          poll();
+          schedule();
+        }
+      }
+
+      function showLogin(message = "") {
+        password = "";
+        clearTimeout(timer);
+        loopGeneration++;
+        login.hidden = false;
+        dashboard.classList.remove("active");
+        loginError.textContent = message;
+        passwordInput.value = "";
+        setConnection("idle", "Disconnected");
+        logs = [];
+        logFetched = false;
+        lastSeq = 0;
+        Object.keys(history).forEach(key => { history[key] = []; });
+        clear(logsEl);
+        drawCharts();
+      }
+      function logout(message = "") {
+        sessionStorage.removeItem("rezaletlink-dashboard-password");
+        paused = false;
+        pauseButton.setAttribute("aria-pressed", "false");
+        pauseButton.querySelector("span").textContent = "Pause";
+        showLogin(message);
+      }
+
+      login.addEventListener("submit", async event => {
+        event.preventDefault();
+        const candidate = passwordInput.value.trim();
+        if (!candidate) {
+          loginError.textContent = "Enter the dashboard password.";
+          return;
+        }
+        password = candidate;
+        loginError.textContent = "";
+        await refreshStats();
+        if (!password) return;
+        if (!dashboard.classList.contains("active")) {
+          password = "";
+          return;
+        }
+        sessionStorage.setItem("rezaletlink-dashboard-password", password);
+        logs = [];
+        logFetched = false;
+        lastSeq = 0;
+        await refreshLogs();
+        schedule();
+      });
+
+      pauseButton.addEventListener("click", () => setPaused(!paused));
+      $("refresh").addEventListener("click", () => { poll(); });
+      $("logout").addEventListener("click", () => logout());
+      document.querySelectorAll("[data-interval]").forEach(button => {
+        button.addEventListener("click", () => {
+          refreshMs = Number(button.dataset.interval) || 1000;
+          try { localStorage.setItem("rezaletlink-dashboard-interval", String(refreshMs)); } catch {}
+          updateRefreshControl();
+          schedule();
+        });
+      });
+      logLevel.addEventListener("change", renderLogs);
+      logSearch.addEventListener("input", renderLogs);
+      logPlayerOnly.addEventListener("change", renderLogs);
+      logPause.addEventListener("click", () => {
+        logsPaused = !logsPaused;
+        logPause.setAttribute("aria-pressed", String(logsPaused));
+        logPause.textContent = logsPaused ? "Resume" : "Pause";
+      });
+      $("log-clear").addEventListener("click", () => {
+        logs = [];
+        clear(logsEl);
+        showToast("Log view cleared.");
+      });
+      logAutoScroll.addEventListener("change", () => {
+        if (logAutoScroll.checked) logsEl.scrollTop = logsEl.scrollHeight;
+      });
+      window.addEventListener("resize", queueRedraw);
+      if (window.ResizeObserver) {
+        const ro = new ResizeObserver(() => queueRedraw());
+        document.querySelectorAll("canvas").forEach(c => ro.observe(c));
+      }
+      document.addEventListener("visibilitychange", () => {
+        if (!document.hidden && password && !paused) { poll(); schedule(); }
+      });
+
+      try {
+        const savedMs = Number(localStorage.getItem("rezaletlink-dashboard-interval"));
+        if (PRESETS.includes(savedMs)) refreshMs = savedMs;
+      } catch {}
+      updateRefreshControl();
+      applyTheme();
+      if (password) {
+        passwordInput.value = password;
+        refreshStats().then(async () => {
+          if (password && dashboard.classList.contains("active")) {
+            await refreshLogs();
+            schedule();
+          }
+        });
+      }
+    })();
+  </script>
+</body>
+</html>

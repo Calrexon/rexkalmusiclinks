@@ -36,6 +36,8 @@ pub mod twitch;
 
 pub use applemusic::{AppleError, AppleList, AppleMusic, AppleTrack};
 pub use bandcamp::{Bandcamp, BandcampAlbum, BandcampError, BandcampTrack};
+/// Entries currently held by all source result caches (diagnostics).
+pub use cache::entries as cache_entries;
 pub use deezer::{Deezer, DeezerError, DeezerPlaylist, DeezerTrack};
 pub use identifier::{Target, identify};
 pub use lyrics::{Lyrics, LyricsClient, LyricsLine, LyricsQuery};

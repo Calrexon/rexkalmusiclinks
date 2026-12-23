@@ -193,6 +193,14 @@ impl Signer {
         }
     }
 
+    /// Live signature engines of the local solver; `None` with yt-cipher only.
+    pub fn engines(&self) -> Option<usize> {
+        match self {
+            Signer::Remote(_) => None,
+            Signer::Local { local, .. } => Some(local.solver().engines()),
+        }
+    }
+
     pub async fn sts(&self, player: &str) -> Result<u64, String> {
         match self {
             Signer::Remote(c) => c.sts(player).await,

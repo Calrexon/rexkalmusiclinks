@@ -214,6 +214,9 @@ pub(crate) struct Player {
     /// since: how long (ms) to wait for some after Discord ends that voice session before the
     /// player is removed ([`crate::persist`]). 0: not such a player.
     restored_voice_grace_ms: std::sync::atomic::AtomicU64,
+    /// The next `play` waits this long (ms) before the track is looked up: restored players
+    /// start one after another ([`crate::persist`]). Used once.
+    next_play_delay_ms: std::sync::atomic::AtomicU64,
 }
 
 struct PlayerInner {
@@ -246,6 +249,7 @@ impl Player {
             sponsor_generation: std::sync::atomic::AtomicU64::new(0),
             quiet_start: std::sync::atomic::AtomicBool::new(false),
             restored_voice_grace_ms: std::sync::atomic::AtomicU64::new(0),
+            next_play_delay_ms: std::sync::atomic::AtomicU64::new(0),
             inner: Mutex::new(PlayerInner {
                 engine: Some(engine),
                 current: None,
@@ -356,7 +360,14 @@ impl Player {
                 } else {
                     // A Spotify track is matched to YouTube inside the engine; the `track` in the
                     // events still carries the Spotify info (like LavaSrc).
-                    engine.play(c.track.to_source(), g.position.unwrap_or(0));
+                    let delay = self
+                        .next_play_delay_ms
+                        .swap(0, std::sync::atomic::Ordering::Relaxed);
+                    engine.play_after(
+                        c.track.to_source(),
+                        g.position.unwrap_or(0),
+                        std::time::Duration::from_millis(delay),
+                    );
                     queue.push_back(TrackedTrack {
                         track: c.clone(),
                         error_reported: false,
@@ -449,6 +460,64 @@ impl Player {
         )
     }
 
+    /// Safe view for the admin dashboard: track metadata, state, volume, filters and frames.
+    /// Never includes the voice token or voice session id.
+    pub fn dashboard_view(&self) -> Value {
+        let inner = self.lock();
+        let d = inner.engine.as_ref().map(|e| e.state()).unwrap_or_default();
+        let position = if inner.current.is_some() {
+            d.position_ms
+        } else {
+            0
+        };
+        let track = inner.current.as_ref().map(|c| {
+            json!({
+                "title": c.track.title,
+                "author": c.track.author,
+                "source": c.track.source.name(),
+                "uri": c.track.url(),
+                "durationMs": c.track.duration_ms,
+                "live": c.track.live,
+            })
+        });
+        let filters: Vec<String> = inner
+            .filters
+            .as_object()
+            .map(|m| {
+                m.iter()
+                    .filter(|(_, v)| !v.is_null())
+                    .filter(|(_, v)| match v {
+                        Value::Bool(b) => *b,
+                        Value::Number(n) => n.as_f64().is_some_and(|x| x != 0.0),
+                        Value::String(s) => !s.is_empty(),
+                        Value::Array(a) => !a.is_empty(),
+                        Value::Object(o) => !o.is_empty(),
+                        Value::Null => false,
+                    })
+                    .map(|(k, _)| k.clone())
+                    .collect()
+            })
+            .unwrap_or_default();
+        let frames = (inner.current.is_some() && !inner.paused)
+            .then(|| inner.engine.as_ref().and_then(|e| e.frame_stats()))
+            .flatten()
+            .map(|f| json!({"sent": f.sent, "nulled": f.nulled, "deficit": f.deficit}));
+        json!({
+            "guildId": self.guild.to_string(),
+            "track": track,
+            "volume": inner.volume,
+            "paused": inner.paused,
+            "started": inner.started,
+            "state": {
+                "position": position,
+                "connected": d.connected,
+                "ping": d.ping_ms,
+            },
+            "filters": filters,
+            "frames": frames,
+        })
+    }
+
     /// Lavalink `Player` object. No `connected` inside `voice` (§2.2).
     pub fn object(&self) -> Value {
         let inner = self.lock();
@@ -502,6 +571,13 @@ impl Player {
     pub fn start_quietly(&self) {
         self.quiet_start
             .store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// The next track played is looked up only after `delay` (a restored player's).
+    pub fn delay_next_play(&self, delay: std::time::Duration) {
+        let ms = u64::try_from(delay.as_millis()).unwrap_or(u64::MAX);
+        self.next_play_delay_ms
+            .store(ms, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// The player plays on the voice info saved before a restart: if Discord ends that voice

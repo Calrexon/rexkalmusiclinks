@@ -148,12 +148,19 @@ pub fn memory() -> (u64, u64, u64, u64) {
     (allocated - used, used, allocated, reservable)
 }
 
+/// This process's committed private memory (PrivateUsage) and working set, bytes; `None` if the
+/// call fails. Windows only.
+#[cfg(windows)]
+pub fn process_private_and_working_set() -> Option<(u64, u64)> {
+    windows::private_and_working_set()
+}
+
 #[cfg(windows)]
 #[allow(unsafe_code)] // Win32 calls; each one only fills local structures.
 mod windows {
     use windows_sys::Win32::Foundation::FILETIME;
     use windows_sys::Win32::System::ProcessStatus::{
-        K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS,
+        K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX,
     };
     use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
     use windows_sys::Win32::System::Threading::{
@@ -211,6 +218,20 @@ mod windows {
                 0
             };
             Some((s.WorkingSetSize as u64, s.PagefileUsage as u64, total))
+        }
+    }
+
+    pub fn private_and_working_set() -> Option<(u64, u64)> {
+        // SAFETY: the structure is zero-initialized and passed with its `cb` size; the EX layout
+        // starts with the plain one.
+        unsafe {
+            let mut s: PROCESS_MEMORY_COUNTERS_EX = std::mem::zeroed();
+            s.cb = std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32;
+            let p = &mut s as *mut PROCESS_MEMORY_COUNTERS_EX as *mut PROCESS_MEMORY_COUNTERS;
+            if K32GetProcessMemoryInfo(GetCurrentProcess(), p, s.cb) == 0 {
+                return None;
+            }
+            Some((s.PrivateUsage as u64, s.WorkingSetSize as u64))
         }
     }
 }

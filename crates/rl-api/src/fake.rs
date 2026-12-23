@@ -132,6 +132,13 @@ impl Engine for FakeEngine {
         }
     }
 
+    fn play_after(&self, source: TrackSource, position_ms: u64, delay: std::time::Duration) {
+        if !delay.is_zero() {
+            self.0.record(format!("delay:{}", delay.as_millis()));
+        }
+        self.play(source, position_ms);
+    }
+
     fn play(&self, source: TrackSource, position_ms: u64) {
         let p = &self.0;
         let id = match source {

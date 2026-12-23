@@ -11,12 +11,17 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::bail;
+use tracing::field::{Field, Visit};
+use tracing::{Event, Subscriber};
 use tracing::{info, warn};
-use tracing_subscriber::EnvFilter;
+use tracing_subscriber::layer::{Context, Layer, SubscriberExt};
+use tracing_subscriber::{EnvFilter, util::SubscriberInitExt};
 
 mod config;
 mod doctor;
 mod hosted;
+#[cfg(feature = "mem-report")]
+mod memreport;
 mod plugins;
 mod update;
 
@@ -63,10 +68,66 @@ pub(crate) fn build_youtube(
         }),
     };
     let solver_name = signer.as_ref().map(|s| s.name()).unwrap_or("none");
-    (
-        rl_youtube::youtube::YouTube::with_signer(youtube_http, signer),
-        solver_name,
-    )
+    let youtube = rl_youtube::youtube::YouTube::with_signer(youtube_http, signer);
+    // `youtube_proxy` ([`install_outbound`]): the fallback route of YouTube audio.
+    let youtube = match rl_youtube::outbound::youtube_proxy() {
+        Some(p) => match youtube.clone().with_youtube_proxy(p.clone()) {
+            Ok(y) => y,
+            Err(e) => {
+                warn!("youtube_proxy will not be used: {e}");
+                youtube
+            }
+        },
+        None => youtube,
+    };
+    (youtube, solver_name)
+}
+
+/// Copies every log line into the dashboard's in-memory ring buffer (see `rl_api::dashboard`).
+struct DashboardLogLayer;
+
+#[derive(Default)]
+struct LogVisitor {
+    message: Option<String>,
+    fields: Vec<String>,
+}
+
+impl Visit for LogVisitor {
+    fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
+        let text = format!("{value:?}");
+        if field.name() == "message" {
+            self.message = Some(text);
+        } else {
+            self.fields.push(format!("{}={text}", field.name()));
+        }
+    }
+
+    fn record_str(&mut self, field: &Field, value: &str) {
+        if field.name() == "message" {
+            self.message = Some(value.to_owned());
+        } else {
+            self.fields.push(format!("{}={value}", field.name()));
+        }
+    }
+}
+
+impl LogVisitor {
+    fn finish(self) -> String {
+        match (self.message, self.fields.is_empty()) {
+            (Some(m), true) => m,
+            (Some(m), false) => format!("{m} {}", self.fields.join(" ")),
+            (None, _) => self.fields.join(" "),
+        }
+    }
+}
+
+impl<S: Subscriber> Layer<S> for DashboardLogLayer {
+    fn on_event(&self, event: &Event<'_>, _ctx: Context<'_, S>) {
+        let meta = event.metadata();
+        let mut visitor = LogVisitor::default();
+        event.record(&mut visitor);
+        rl_api::dashboard::push_log(meta.level().as_str(), meta.target(), visitor.finish());
+    }
 }
 
 const USAGE: &str = "Usage: rezaletlink [config file]          start (default: rezaletlink.toml)
@@ -106,6 +167,8 @@ async fn main() -> anyhow::Result<()> {
     }
     tracing_subscriber::fmt()
         .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
+        .finish()
+        .with(DashboardLogLayer)
         .init();
     if let Some((old, new)) = rl_api::system::raise_open_file_limit() {
         info!(old, new, "open-file limit raised");
@@ -131,6 +194,12 @@ async fn main() -> anyhow::Result<()> {
     }
     if let Some((block, strategy)) = &a.ip_block {
         info!(ip_block = %block, strategy = strategy.name(), "route planner on");
+    }
+    if let Some(p) = &a.youtube_proxy {
+        info!(
+            youtube_proxy = %p,
+            "YouTube audio goes through youtube_proxy when YouTube refuses the direct address"
+        );
     }
 
     let http = rl_youtube::http::Http::new().map_err(anyhow::Error::msg)?;
@@ -233,6 +302,8 @@ async fn main() -> anyhow::Result<()> {
     };
     let factory: Arc<dyn rl_api::PlayerFactory> = Arc::new(rl_api::RealFactory::new(shared));
     // Same matcher as the players: a match prefetched at load time is what play finds.
+    #[cfg(feature = "mem-report")]
+    let youtube_for_report = youtube.clone();
     let source: Arc<dyn rl_api::Source> = Arc::new(rl_api::YouTubeSource::new(youtube, matcher));
     info!(
         version = env!("CARGO_PKG_VERSION"),
@@ -257,6 +328,7 @@ async fn main() -> anyhow::Result<()> {
         },
         spotify_market = spotify.as_ref().map_or("-", |s| s.market()),
         auth = if a.hosted.is_some() { "hosted keys" } else { "password" },
+        dashboard = a.dashboard_password.is_some(),
         "RezaletLink starting"
     );
     let mut config = rl_api::Config::new(a.listen, a.password);
@@ -271,6 +343,10 @@ async fn main() -> anyhow::Result<()> {
     config.apple_music = apple_music;
     config.lyrics = lyrics;
     config.sponsorblock = sponsorblock;
+    config.dashboard_password = a
+        .dashboard_password
+        .clone()
+        .map(rl_api::dashboard::DashboardPassword::new);
     config.state_file = a.state_file.clone();
     config.plugins = plugins.source;
     let reporting = a.hosted.clone();
@@ -278,6 +354,17 @@ async fn main() -> anyhow::Result<()> {
         config.auth = rl_api::Auth::Keys(hosted::start(http.clone(), h).await);
     }
     let server = rl_api::Server::start(config, factory, source).await?;
+    #[cfg(feature = "mem-report")]
+    memreport::spawn(youtube_for_report, server.observer());
+    // The proxy pool, the last route of YouTube audio: hosted servers only, and not with a
+    // global `proxy` or `ip_block` (every YouTube request already leaves that way).
+    if let Some(h) = &reporting {
+        if a.proxy.is_some() || a.ip_block.is_some() {
+            info!("proxy pool: not used, proxy or ip_block is set");
+        } else {
+            hosted::start_proxy_pool(http.clone(), h.clone(), rl_youtube::pool::shared());
+        }
+    }
     // Hosted servers send live statistics to the service (players, load, tracks started).
     if let Some(h) = reporting {
         hosted::start_reporting(http.clone(), h, server.observer());

@@ -146,3 +146,40 @@ fn vorbis_seek_is_timed_by_the_audio_pages() {
         assert_eq!(z.begins_at(), None);
     }
 }
+
+/// The pre-roll gate opens on a full pre-roll, on the time limit or when the source ended, and
+/// closes again only on a dry queue after a pre-roll's worth was handed out since it opened.
+#[test]
+fn preroll_gate_opens_and_closes_again() {
+    let t0 = std::time::Instant::now();
+    let ms = |n: u64| t0 + Duration::from_millis(n);
+    let mut g = PrerollGate::closed(t0);
+    assert!(!g.try_open(0, false, ms(10)));
+    assert!(!g.try_open(LIVE_PREROLL - 1, false, ms(4_999)));
+    assert!(g.try_open(LIVE_PREROLL, false, ms(3_000)));
+    // Open: a dry queue before a pre-roll's worth went out does not close it (no flapping
+    // between the decoders' batches).
+    g.given = LIVE_PREROLL - 1;
+    g.ran_dry(ms(3_100));
+    assert!(g.closed_since.is_none());
+    g.given = LIVE_PREROLL;
+    g.ran_dry(ms(6_000));
+    assert_eq!(g.closed_since, Some(ms(6_000)));
+    // Closed again: the same limits, counted from the underrun.
+    assert!(!g.try_open(20, false, ms(10_999)));
+    assert!(g.try_open(20, false, ms(11_000)));
+    assert_eq!(g.given, 0);
+    // Opened on the time limit with a thin queue: dry right after, it stays open.
+    g.given = 3;
+    g.ran_dry(ms(11_100));
+    assert!(g.closed_since.is_none());
+    // The source ended: opens at once.
+    let mut g = PrerollGate::closed(t0);
+    assert!(g.try_open(7, true, ms(1)));
+}
+
+#[test]
+fn preroll_fits_in_the_read_ahead() {
+    const { assert!(LIVE_PREROLL * 3 / 2 <= READ_AHEAD) };
+    assert_eq!(LIVE_PREROLL_MAX_WAIT, Duration::from_secs(5));
+}

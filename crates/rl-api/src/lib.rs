@@ -26,6 +26,7 @@ use tracing::{info, warn};
 
 pub mod activity;
 pub mod auth;
+pub mod dashboard;
 pub mod engine;
 pub mod fake;
 mod lavalink_code;
@@ -61,6 +62,8 @@ pub struct Config {
     pub listen: SocketAddr,
     /// Who may connect: one password (`Config::new`) or a key per user.
     pub auth: Auth,
+    /// Separate password for the built-in admin dashboard (`/dashboard`); `None`: off.
+    pub dashboard_password: Option<dashboard::DashboardPassword>,
     /// WS `playerUpdate` interval (Lavalink: 5 s).
     pub update_interval: Duration,
     /// WS `stats` interval (Lavalink: 60 s; the client kills the socket if it sees none for 65 s).
@@ -109,6 +112,7 @@ impl Config {
         Config {
             listen,
             auth: Auth::Password(password.into()),
+            dashboard_password: None,
             update_interval: Duration::from_secs(5),
             stats_interval: Duration::from_secs(60),
             spotify: None,
@@ -193,6 +197,7 @@ impl Server {
             config.sponsorblock,
         );
         state.local = config.local;
+        state.dashboard_password = config.dashboard_password;
         state.track_encoding = config.track_encoding;
         state.ws_send_timeout = config.ws_send_timeout;
         let state = Arc::new(state);

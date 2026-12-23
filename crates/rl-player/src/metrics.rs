@@ -29,12 +29,25 @@ pub fn minute_diff(stats: &Stats, previous: Option<&Stats>) -> FrameStats {
     }
 }
 
-/// The minute window of one sender (one voice connection).
+/// Frames expected in `d` (one per [`FRAME_INTERVAL`]).
+fn frames_in(d: Duration) -> u64 {
+    (d.as_micros() / FRAME_INTERVAL.as_micros()) as u64
+}
+
+/// The minute window of a player's sender (voice connection). A connection that drops and is
+/// opened again by us does not start a new window: the dropped sender's frames are carried over
+/// and the time with no sender running counts as frames not sent (deficit).
 pub(crate) struct Window {
-    /// Start of the sender: if it changes (new connection) the window is set up from scratch.
+    /// Start of the sender: if it changes (new connection) the window is set up from scratch,
+    /// unless the previous sender dropped ([`Window::sender_ended`]).
     pub sender: Instant,
     pub start: Instant,
     pub previous: Option<Stats>,
+    /// Frames of senders that dropped during this minute (deficit includes the time between
+    /// them and the next sender).
+    carried: FrameStats,
+    /// Since when no sender runs (a dropped connection being opened again).
+    gap_since: Option<Instant>,
 }
 
 impl Window {
@@ -43,7 +56,53 @@ impl Window {
             sender,
             start: now,
             previous: None,
+            carried: FrameStats::default(),
+            gap_since: None,
         }
+    }
+
+    /// Whether the sender dropped and no new one has taken over yet.
+    pub fn in_gap(&self) -> bool {
+        self.gap_since.is_some()
+    }
+
+    /// Whether `stats` belong to this window's sender. During a gap a new sender takes over once
+    /// it has published its own stats (before that its `started` is not yet the scheduler's): the
+    /// gap ends where that sender started.
+    pub fn follows(&mut self, stats: &Stats) -> bool {
+        if stats.started == self.sender {
+            return true;
+        }
+        let Some(since) = self.gap_since else {
+            return false;
+        };
+        if stats.taken_at <= stats.started {
+            return false;
+        }
+        let gap = stats
+            .started
+            .saturating_duration_since(since.max(self.start));
+        self.carried.deficit += frames_in(gap) as i64;
+        self.gap_since = None;
+        self.sender = stats.started;
+        self.previous = None;
+        true
+    }
+
+    /// The sender stopped (its connection dropped and is opened again): its frames since the
+    /// window's last snapshot are carried over and the gap starts at its last snapshot (frames
+    /// sent after that, at most a second's worth, count as not sent).
+    pub fn sender_ended(&mut self, last: Option<Stats>) {
+        if let Some(s) = last.filter(|s| self.follows(s)) {
+            let d = minute_diff(&s, self.previous.as_ref());
+            self.carried.sent += d.sent;
+            self.carried.nulled += d.nulled;
+            self.carried.deficit += d.deficit;
+            self.gap_since = Some(s.taken_at);
+        } else if self.gap_since.is_none() {
+            self.gap_since = Some(self.start.max(self.sender));
+        }
+        self.previous = None;
     }
 
     /// If the minute is complete, returns the difference and slides the window. `track_changed`:
@@ -56,20 +115,51 @@ impl Window {
         has_track: bool,
         track_changed: Instant,
     ) -> Option<Option<FrameStats>> {
+        self.close(Some(stats), now, has_track, track_changed)
+    }
+
+    /// [`Window::minute`] while no sender runs (during a gap).
+    pub fn minute_without_sender(
+        &mut self,
+        now: Instant,
+        has_track: bool,
+        track_changed: Instant,
+    ) -> Option<Option<FrameStats>> {
+        self.close(None, now, has_track, track_changed)
+    }
+
+    fn close(
+        &mut self,
+        stats: Option<Stats>,
+        now: Instant,
+        has_track: bool,
+        track_changed: Instant,
+    ) -> Option<Option<FrameStats>> {
         if now.duration_since(self.start) < Duration::from_secs(60) {
             return None;
         }
-        let mut diff = minute_diff(&stats, self.previous.as_ref());
+        let mut diff = stats.as_ref().map_or_else(FrameStats::default, |s| {
+            minute_diff(s, self.previous.as_ref())
+        });
+        diff.sent += self.carried.sent;
+        diff.nulled += self.carried.nulled;
+        diff.deficit += self.carried.deficit;
         // The window slides with the one-second tick (60–61 s); Lavalink counts exactly 60 s →
-        // scale to 60 s.
+        // scale to 60 s. An open gap counts up to 60 s as well.
         let elapsed = now.duration_since(self.start).as_secs_f64();
+        let r = 60.0 / elapsed;
         if elapsed > 60.0 {
-            let r = 60.0 / elapsed;
             diff.sent = (diff.sent as f64 * r).round() as u64;
             diff.nulled = (diff.nulled as f64 * r).round() as u64;
         }
+        if let Some(since) = self.gap_since {
+            let gap = frames_in(now.saturating_duration_since(since.max(self.start)));
+            diff.deficit += (gap as f64 * r.min(1.0)).round() as i64;
+            self.gap_since = Some(now);
+        }
         let usable = has_track && track_changed <= self.start;
-        self.previous = Some(stats);
+        self.previous = stats;
+        self.carried = FrameStats::default();
         self.start = now;
         Some(usable.then_some(diff))
     }
@@ -209,6 +299,106 @@ mod tests {
             deficit: 1,
         };
         assert_eq!(bot_warns(&f, 0.0), (false, false));
+    }
+
+    /// A connection drops after 20 s and a new sender runs 3 s later: one minute with both
+    /// senders' frames and the 3 s without a sender as deficit (150 frames); the same minute
+    /// without the drop gives the plain difference, as before.
+    #[test]
+    fn a_dropped_sender_carries_over_and_the_gap_is_deficit() {
+        let b = Instant::now();
+        let s = Duration::from_secs(1);
+        let mut w = Window::new(b, b);
+        w.sender_ended(Some(stats(b, 20_000, 990, 10)));
+        assert!(w.in_gap());
+        // Still in the gap a second later: the minute is not over.
+        assert_eq!(w.minute_without_sender(b + 21 * s, true, b), None);
+        // The new sender has not published yet (`started` is not the scheduler's): no takeover.
+        let second = b + 23 * s;
+        assert!(!w.follows(&stats(b + 22 * s, 0, 0, 0)));
+        assert!(w.follows(&stats(second, 1_000, 50, 0)));
+        assert!(!w.in_gap());
+        let f = w
+            .minute(stats(second, 37_000, 1840, 10), b + 60 * s, true, b)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            f,
+            FrameStats {
+                sent: 2830,
+                nulled: 20,
+                deficit: 150
+            }
+        );
+        // The next minute is the new sender's alone.
+        let f = w
+            .minute(stats(second, 97_000, 4840, 10), b + 120 * s, true, b)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            f,
+            FrameStats {
+                sent: 3000,
+                nulled: 0,
+                deficit: 0
+            }
+        );
+        // No drop: the same numbers as `minute_diff` (the earlier behaviour).
+        let mut plain = Window::new(b, b);
+        let a = stats(b, 60_000, 2985, 10);
+        assert_eq!(
+            plain.minute(a.clone(), b + 60 * s, true, b),
+            Some(Some(minute_diff(&a, None)))
+        );
+    }
+
+    /// A gap over the end of a minute: the minute closes on time with the gap so far as deficit
+    /// (scaled to 60 s like sent/nulled), the rest goes to the next minute.
+    #[test]
+    fn a_gap_over_the_minute_end_is_split() {
+        let b = Instant::now();
+        let s = Duration::from_secs(1);
+        let mut w = Window::new(b, b);
+        w.sender_ended(Some(stats(b, 50_000, 2500, 0)));
+        let f = w
+            .minute_without_sender(b + 60 * s, true, b)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            f,
+            FrameStats {
+                sent: 2500,
+                nulled: 0,
+                deficit: 500
+            }
+        );
+        // Reconnected at 62 s; the new sender sends the rest of the minute.
+        let second = b + 62 * s;
+        assert!(w.follows(&stats(second, 1_000, 50, 0)));
+        let f = w
+            .minute(stats(second, 59_000, 2950, 0), b + 121 * s, true, b)
+            .unwrap()
+            .unwrap();
+        // 61 s window: 2950 × 60/61 = 2902 sent; 2 s gap = 100 frames.
+        assert_eq!(
+            f,
+            FrameStats {
+                sent: 2902,
+                nulled: 0,
+                deficit: 100
+            }
+        );
+        // A whole minute without a sender (61 s tick): 3000 frames missing, not 3050.
+        let mut w = Window::new(b, b);
+        w.sender_ended(Some(stats(b, 0, 0, 0)));
+        assert_eq!(
+            w.minute_without_sender(b + 61 * s, true, b),
+            Some(Some(FrameStats {
+                sent: 0,
+                nulled: 0,
+                deficit: 3000
+            }))
+        );
     }
 
     #[test]

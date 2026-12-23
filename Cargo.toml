@@ -18,7 +18,7 @@ default-members = [
 ]
 
 [workspace.package]
-version = "1.7.1"
+version = "1.8.0"
 edition = "2024"
 rust-version = "1.85"
 license = "AGPL-3.0-only"
@@ -63,8 +63,6 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)"] }
 
 [workspace.lints.clippy]
 dbg_macro = "warn"
-# Codec loops follow spec-defined fixed ranges; index form is intentional.
-needless_range_loop = "allow"
 
 [profile.release]
 debug = 1

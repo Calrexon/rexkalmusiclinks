@@ -79,6 +79,48 @@ async fn start_to_end_and_seek() {
     }
 }
 
+/// Opened for the first time at a later position (a track played from where it was, without a
+/// header read before): after the header the source jumps to the cue before the target instead
+/// of reading everything up to it.
+#[tokio::test]
+async fn first_opening_mid_track_jumps_to_the_cue() {
+    for (name, file) in [("back", BACK), ("front", FRONT)] {
+        let s = server(file.to_vec(), Behaviour::default()).await;
+        let d = downloader();
+        let url = || StreamUrl::fixed(s.url.parse().unwrap());
+        let mut k = NetworkSource::open(d.clone(), url(), Container::Webm, 0, None, None);
+        let (info, times, frames) = read(&mut k).await;
+        assert!(matches!(info, SourceInfo::Webm(_)), "{name}: not WebM");
+        // Where the cue before the target is, from the whole file (cues at the front or the end).
+        let mut whole = rl_media::webm::Parser::new();
+        whole.feed(file);
+        while whole.next_block().unwrap().is_some() {}
+        let target = 5_900u64;
+        let (cue_ms, cue_pos) = whole.info().find_cue(target).unwrap();
+        assert!(cue_ms > 0, "{name}: the target is in the first cluster");
+        // (Reading on from the start in 8000-byte chunks would never start a request there.)
+        assert_ne!(cue_pos % 8_000, 0, "{name}");
+        s.ranges.lock().unwrap().clear();
+        let mut k = NetworkSource::open(d.clone(), url(), Container::Webm, target, None, None);
+        let (_, z, kr) = read(&mut k).await;
+        assert!(
+            z[0] <= target && target < z[0] + 20,
+            "{name}: first {}",
+            z[0]
+        );
+        let j = times.iter().position(|&x| x == z[0]).unwrap();
+        assert_eq!(&frames[j..], &kr[..], "{name}");
+        // A request started at the cue before the target.
+        let asked = s.ranges.lock().unwrap().clone();
+        assert!(
+            asked
+                .iter()
+                .any(|r| r.starts_with(&format!("bytes={cue_pos}-"))),
+            "{name}: no request at {cue_pos} in {asked:?}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn frames_complete_on_dropped_connection() {
     let s = server(

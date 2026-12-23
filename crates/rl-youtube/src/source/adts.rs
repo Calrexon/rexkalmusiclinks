@@ -2,8 +2,11 @@
 
 use super::*;
 
-/// Bare ADTS AAC from the start of the file or stream. No index: a seek reads from the start and
-/// drops what is before the target (files over HTTP are small; radio streams are not seekable).
+/// Bare ADTS AAC from the start of the file or stream. No index: a seek in a file reads from the
+/// start and drops what is before the target (files over HTTP are small). An endless radio (a
+/// live downloader, [`crate::download::Config::live`]) cannot seek: it plays what it receives at
+/// once, the timeline starting at the target (a player restored at its saved position, or a
+/// seek), since dropping up to the target would mean that long a silence.
 pub(super) async fn run_adts(
     downloader: &Downloader,
     url: Arc<StreamUrl>,
@@ -11,6 +14,12 @@ pub(super) async fn run_adts(
     size: Option<u64>,
     sender: &mpsc::Sender<SourceEvent>,
 ) -> Result<(), String> {
+    // The time of the first frame read: a file's start, or the target on a live stream.
+    let start_ms = if downloader.config().live {
+        target_ms
+    } else {
+        0
+    };
     let mut stream = RefreshingStream::open(downloader, url, 0, size);
     let mut reader = AdtsReader::new();
     let mut batch: Vec<Vec<u8>> = Vec::new();
@@ -23,7 +32,7 @@ pub(super) async fn run_adts(
         }
         if pipe.is_none() {
             if let Some(asc) = reader.asc() {
-                match Pipe::new(asc, target_ms, 0, sender).await {
+                match Pipe::new(asc, target_ms, start_ms, sender).await {
                     Some(p) => pipe = Some(p),
                     None => return Ok(()),
                 }

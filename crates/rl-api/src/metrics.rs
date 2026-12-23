@@ -154,6 +154,7 @@ impl Counters {
                 .iter()
                 .map(|(r, n)| (r.name().to_owned(), (*n).into()))
                 .collect::<serde_json::Map<String, serde_json::Value>>(),
+            "youtube": rl_youtube::health::health().json(),
             "tracksStarted": get(&self.tracks_started),
             "tracksLoadFailed": get(&self.tracks_load_failed),
             "trackExceptions": get(&self.track_exceptions),
@@ -291,6 +292,11 @@ pub(crate) fn render(c: &Counters, s: &Snapshot) -> String {
             n,
         );
     }
+    youtube(
+        &mut o,
+        &rl_youtube::health::health(),
+        rl_youtube::pool::shared().is_configured(),
+    );
     o.one(
         "rezaletlink_load_cache_hits_total",
         "counter",
@@ -376,6 +382,66 @@ pub(crate) fn render(c: &Counters, s: &Snapshot) -> String {
     o.0
 }
 
+/// YouTube audio url resolves ([`rl_youtube::health`]). The `pool` route is listed only where it
+/// exists (`pool`: a hosted server whose proxy pool is kept, [`rl_youtube::pool::ProxyPool::is_configured`]).
+fn youtube(o: &mut Out, h: &rl_youtube::health::HealthSnapshot, pool: bool) {
+    o.head(
+        "rezaletlink_youtube_resolved_total",
+        "counter",
+        "YouTube audio url resolves that gave a url, by the route that resolved it.",
+    );
+    for (route, n) in [
+        ("direct", h.resolved_direct),
+        ("proxy", h.resolved_proxy),
+        ("pool", h.resolved_pool),
+    ] {
+        if route == "pool" && !pool {
+            continue;
+        }
+        o.value(
+            "rezaletlink_youtube_resolved_total",
+            &format!("{{route=\"{route}\"}}"),
+            n,
+        );
+    }
+    o.head(
+        "rezaletlink_youtube_resolved_by_client_total",
+        "counter",
+        "YouTube audio url resolves that gave a url, by the YouTube client that gave it (clients that gave none are left out).",
+    );
+    for (client, n) in &h.by_client {
+        o.value(
+            "rezaletlink_youtube_resolved_by_client_total",
+            &format!("{{client=\"{client}\"}}"),
+            n,
+        );
+    }
+    o.one(
+        "rezaletlink_youtube_failed_total",
+        "counter",
+        "YouTube audio url resolves that gave no url (queue timeouts included).",
+        h.failed,
+    );
+    o.one(
+        "rezaletlink_youtube_session_renewals_total",
+        "counter",
+        "YouTube visitor ids renewed after YouTube refused a session.",
+        h.renewals,
+    );
+    o.one(
+        "rezaletlink_youtube_holds_total",
+        "counter",
+        "Times the direct route was held and youtube_proxy used instead.",
+        h.holds,
+    );
+    o.one(
+        "rezaletlink_youtube_queue_timeouts_total",
+        "counter",
+        "YouTube audio url resolves that waited too long for their turn on this server.",
+        h.queue_timeouts,
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -448,6 +514,77 @@ mod tests {
             }
         }
         assert!(t.ends_with('\n'));
+    }
+
+    #[test]
+    fn youtube_counters() {
+        let h = rl_youtube::health::HealthSnapshot {
+            resolved_direct: 5,
+            resolved_proxy: 2,
+            failed: 1,
+            by_client: vec![("VISIONOS", 6), ("MWEB", 1)],
+            renewals: 3,
+            holds: 1,
+            queue_timeouts: 4,
+            ..Default::default()
+        };
+        // A self-hosted server: no pool route, so no pool line (direct and proxy stay).
+        let mut o = Out(String::new());
+        youtube(&mut o, &h, false);
+        assert!(
+            !o.0.contains("route=\"pool\""),
+            "pool line without a pool:\n{}",
+            o.0
+        );
+        assert!(
+            o.0.lines()
+                .any(|l| l == "rezaletlink_youtube_resolved_total{route=\"proxy\"} 2")
+        );
+        // A hosted server with the pool route.
+        let mut o = Out(String::new());
+        youtube(&mut o, &h, true);
+        for line in [
+            "rezaletlink_youtube_resolved_total{route=\"direct\"} 5",
+            "rezaletlink_youtube_resolved_total{route=\"proxy\"} 2",
+            "rezaletlink_youtube_resolved_total{route=\"pool\"} 0",
+            "rezaletlink_youtube_resolved_by_client_total{client=\"VISIONOS\"} 6",
+            "rezaletlink_youtube_resolved_by_client_total{client=\"MWEB\"} 1",
+            "rezaletlink_youtube_failed_total 1",
+            "rezaletlink_youtube_session_renewals_total 3",
+            "rezaletlink_youtube_holds_total 1",
+            "rezaletlink_youtube_queue_timeouts_total 4",
+        ] {
+            assert!(
+                o.0.lines().any(|l| l == line),
+                "missing {line:?} in\n{}",
+                o.0
+            );
+        }
+        // The node report carries the same object, with exactly these fields.
+        let v = Counters::default().json();
+        let y = v["youtube"].as_object().unwrap();
+        let mut keys: Vec<&str> = y.keys().map(String::as_str).collect();
+        keys.sort_unstable();
+        assert_eq!(
+            keys,
+            [
+                "byClient",
+                "failed",
+                "holds",
+                "queueTimeouts",
+                "renewals",
+                "resolved"
+            ]
+        );
+        let mut resolved: Vec<&str> = y["resolved"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        resolved.sort_unstable();
+        assert_eq!(resolved, ["direct", "pool", "proxy"]);
+        assert!(y["byClient"].is_object());
     }
 
     #[test]

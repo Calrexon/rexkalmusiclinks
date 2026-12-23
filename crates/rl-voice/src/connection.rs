@@ -161,6 +161,94 @@ fn gateway_url(endpoint: &str, allow_private: bool) -> String {
     format!("wss://{rest}/?v=8")
 }
 
+/// The voice endpoint's host name does not resolve: the voice server it named is gone (or the
+/// voice info is stale), so the same voice info will not connect again. Carried in the error
+/// [`run`] returns; test with [`is_host_not_found`]. Displays as the resolver error it wraps, so
+/// the error text (logs, the close reason sent to the client) is the same as without it.
+#[derive(Debug)]
+pub struct HostNotFound(std::io::Error);
+
+impl std::fmt::Display for HostNotFound {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+/// No source: the wrapped error is shown by `Display` already (it would show twice in `{:#}`).
+impl std::error::Error for HostNotFound {}
+
+/// Whether the connection could not be opened because the endpoint's host name does not resolve
+/// ([`HostNotFound`]).
+pub fn is_host_not_found(error: &anyhow::Error) -> bool {
+    error.chain().any(|e| e.is::<HostNotFound>())
+}
+
+/// Whether a failed host name lookup says the name does not exist, rather than that the lookup
+/// could not be done (no network, resolver failure). Windows gives the resolver's code:
+/// `WSAHOST_NOT_FOUND` (11001) and `WSANO_DATA` (11004) count, `WSATRY_AGAIN` (11002) and the
+/// rest do not. On Unix the standard library keeps only the `getaddrinfo` message, not its code
+/// (`failed to lookup address information: <gai_strerror text>`), so only a message that says the
+/// name does not exist counts, compared case-insensitively ([`NO_HOST_MESSAGES`]): glibc's
+/// `EAI_NONAME` and `EAI_NODATA`, musl's, and macOS/BSD's. Anything else does not: a temporary
+/// failure (`EAI_AGAIN`), a message translated into another language, an error with an OS error
+/// code (`EAI_SYSTEM`). The safe side is not counting: then the player keeps reconnecting for the
+/// full hour instead of giving up early.
+fn names_no_host(e: &std::io::Error) -> bool {
+    #[cfg(windows)]
+    {
+        matches!(e.raw_os_error(), Some(11001 | 11004))
+    }
+    #[cfg(not(windows))]
+    {
+        e.raw_os_error().is_none() && message_names_no_host(&e.to_string())
+    }
+}
+
+/// `gai_strerror` texts (lowercase) that say a host name does not exist: glibc `EAI_NONAME` and
+/// `EAI_NODATA`, musl `EAI_NONAME`, macOS/BSD `EAI_NONAME`.
+#[cfg_attr(windows, allow(dead_code))]
+const NO_HOST_MESSAGES: [&str; 4] = [
+    "name or service not known",
+    "no address associated with hostname",
+    "name does not resolve",
+    "nodename nor servname provided, or not known",
+];
+
+/// Whether a resolver error's text holds one of [`NO_HOST_MESSAGES`] (any case).
+#[cfg_attr(windows, allow(dead_code))]
+fn message_names_no_host(text: &str) -> bool {
+    let text = text.to_lowercase();
+    NO_HOST_MESSAGES.iter().any(|m| text.contains(m))
+}
+
+/// A name that certainly exists, looked up by [`resolver_works`].
+const REFERENCE_HOST: &str = "discord.com";
+/// Most time [`resolver_works`] waits for its lookup.
+const REFERENCE_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Whether host names resolve at all on this machine: one lookup of a name that certainly
+/// exists (nothing is connected to). Tells an endpoint that is gone ([`HostNotFound`] while this
+/// is true) from a DNS or internet outage on our side (this is false too).
+pub async fn resolver_works() -> bool {
+    let lookup = tokio::net::lookup_host((REFERENCE_HOST, 443));
+    let works = match tokio::time::timeout(REFERENCE_TIMEOUT, lookup).await {
+        Ok(Ok(mut addresses)) => addresses.next().is_some(),
+        _ => false,
+    };
+    tracing::debug!(works, "reference host name lookup");
+    works
+}
+
+/// A failed lookup of the endpoint's host name as an error, marked [`HostNotFound`] if the name
+/// does not exist.
+fn lookup_error(e: std::io::Error) -> anyhow::Error {
+    if names_no_host(&e) {
+        HostNotFound(e).into()
+    } else {
+        e.into()
+    }
+}
+
 type Gateway =
     tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
@@ -190,7 +278,8 @@ async fn open(url: &str, allow_private: bool) -> anyhow::Result<Gateway> {
         .to_owned();
     let port = request.uri().port_u16().unwrap_or(443);
     let addresses: Vec<SocketAddr> = tokio::net::lookup_host((host.as_str(), port))
-        .await?
+        .await
+        .map_err(lookup_error)?
         .filter(|a| crate::address::is_public(a.ip()))
         .collect();
     let mut tcp = None;
@@ -521,6 +610,76 @@ mod tests {
             .unwrap();
         assert!(close.closed_by_us);
         held.abort();
+    }
+
+    /// A lookup that says the name does not exist is marked; the error text stays as it was.
+    #[test]
+    fn host_not_found_is_marked_without_changing_the_text() {
+        #[cfg(windows)]
+        let (missing, other) = (
+            std::io::Error::from_raw_os_error(11001),
+            std::io::Error::from_raw_os_error(11002),
+        );
+        #[cfg(not(windows))]
+        let (missing, other) = (
+            std::io::Error::other(
+                "failed to lookup address information: Name or service not known",
+            ),
+            std::io::Error::from_raw_os_error(101),
+        );
+        let wrap = |e: anyhow::Error| e.context("could not connect to voice gateway: wss://x/?v=8");
+        let text = format!("{:#}", wrap(anyhow::Error::from(clone(&missing))));
+        let marked = wrap(lookup_error(missing));
+        assert!(is_host_not_found(&marked));
+        assert_eq!(format!("{marked:#}"), text);
+        // A temporary failure (Windows) or an OS error during the lookup (Unix): not marked.
+        assert!(!is_host_not_found(&wrap(lookup_error(other))));
+        // Nor any other failure to connect.
+        assert!(!is_host_not_found(&anyhow::anyhow!(
+            "voice gateway did not answer in 10s"
+        )));
+    }
+
+    /// Unix: only resolver messages that say the name does not exist count.
+    #[test]
+    fn only_no_such_host_messages_count() {
+        let lookup = |m: &str| format!("failed to lookup address information: {m}");
+        for m in [
+            "Name or service not known",
+            "No address associated with hostname",
+            "Name does not resolve",
+            "nodename nor servname provided, or not known",
+        ] {
+            assert!(message_names_no_host(&lookup(m)), "{m}");
+            assert!(message_names_no_host(&lookup(&m.to_uppercase())), "{m}");
+        }
+        for m in [
+            "Temporary failure in name resolution",
+            "Try again",
+            "Nom ou service inconnu",
+            "connection refused",
+        ] {
+            assert!(!message_names_no_host(&lookup(m)), "{m}");
+        }
+        #[cfg(not(windows))]
+        {
+            let other = |m: &str| std::io::Error::other(lookup(m));
+            assert!(names_no_host(&other("Name or service not known")));
+            assert!(names_no_host(&other("Name does not resolve")));
+            assert!(!names_no_host(&other(
+                "Temporary failure in name resolution"
+            )));
+            assert!(!names_no_host(&other("Try again")));
+            assert!(!names_no_host(&std::io::Error::from_raw_os_error(101)));
+            assert!(!names_no_host(&std::io::Error::other("unrelated")));
+        }
+    }
+
+    fn clone(e: &std::io::Error) -> std::io::Error {
+        match e.raw_os_error() {
+            Some(code) => std::io::Error::from_raw_os_error(code),
+            None => std::io::Error::other(e.to_string()),
+        }
     }
 
     #[test]

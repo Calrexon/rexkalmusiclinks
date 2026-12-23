@@ -1163,6 +1163,55 @@ async fn restored_player_without_a_voice_session_is_removed() {
 }
 
 #[tokio::test]
+async fn restored_tracks_start_one_after_another() {
+    let dir = std::env::temp_dir().join(format!("rl-state-stagger-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("state.json");
+    let _ = std::fs::remove_file(&path);
+    let (o1, saver1) = state_env(&path).await;
+    let (ws, s, a) = playing_session(&o1, Some(120)).await;
+    let guilds = [GUILD, GUILD + 1, GUILD + 2];
+    for g in &guilds[1..] {
+        let (d, _) = request(
+            o1.addr,
+            "PATCH",
+            &format!("/v4/sessions/{s}/players/{g}"),
+            Some(json!({"track": {"encoded": a["encoded"]}, "voice": voice()})),
+        )
+        .await;
+        assert_eq!(d, 200);
+    }
+    // A player without a track takes no turn.
+    let (d, _) = request(
+        o1.addr,
+        "PATCH",
+        &format!("/v4/sessions/{s}/players/{}", GUILD + 3),
+        Some(json!({"voice": voice()})),
+    )
+    .await;
+    assert_eq!(d, 200);
+    saver1.save();
+    close(ws).await;
+
+    let (o2, _saver2) = state_env(&path).await;
+    let mut delays: Vec<String> = guilds
+        .iter()
+        .map(|g| {
+            let c = o2.factory.player(*g).unwrap().commands();
+            assert!(c.iter().any(|k| k.starts_with("play:")), "{c:?}");
+            c.into_iter()
+                .find(|k| k.starts_with("delay:"))
+                .unwrap_or_else(|| "none".to_owned())
+        })
+        .collect();
+    delays.sort();
+    assert_eq!(delays, ["delay:400", "delay:800", "none"]);
+    let idle = o2.factory.player(GUILD + 3).unwrap().commands();
+    assert!(!idle.iter().any(|k| k.starts_with("delay:")), "{idle:?}");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
 async fn live_player_is_not_removed_after_a_voice_close() {
     // Not restored: a 4006 is the bot's to handle, as in Lavalink.
     let o = env().await;

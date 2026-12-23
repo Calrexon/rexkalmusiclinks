@@ -16,12 +16,23 @@
 //! The route planner, as in Lavalink, is for YouTube only ([`is_youtube_host`]): other sources
 //! connect the normal way, so a 429 from another site (or from a server a user links to) never
 //! marks a block address failing.
+//!
+//! `youtube_proxy` ([`install_youtube_proxy`]) is a fallback for YouTube audio only: a track is
+//! resolved over the direct connection first and only goes through the proxy when YouTube
+//! refuses the direct address ([`crate::youtube::YouTube::with_youtube_proxy`]). The route is
+//! per track ([`YtRoute`]); the proxy route has its own clients ([`Connector::youtube_proxy`]),
+//! so a connection of one route never serves the other.
+//!
+//! The proxy pool of hosted servers ([`crate::pool`]) is a third route of YouTube audio: each pool
+//! proxy has clients of its own ([`Connector::pool_proxy`]), reaches YouTube's hosts by name like
+//! `youtube_proxy`, and is named only by its id in errors ("pool proxy #12").
 
 use std::future::Future;
 use std::io;
 use std::net::{IpAddr, SocketAddr};
 use std::pin::Pin;
-use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
@@ -189,6 +200,9 @@ pub fn install(settings: Settings) -> Result<(), String> {
     if settings.proxy.is_some() && settings.planner.is_some() {
         return Err("proxy and ip_block cannot be used together".into());
     }
+    if YOUTUBE_PROXY.get().is_some() && (settings.proxy.is_some() || settings.planner.is_some()) {
+        return Err(YOUTUBE_PROXY_ALONE.into());
+    }
     SETTINGS
         .set(settings)
         .map_err(|_| "outgoing connection settings were already set".to_string())
@@ -196,6 +210,132 @@ pub fn install(settings: Settings) -> Result<(), String> {
 
 pub fn proxy() -> Option<&'static Proxy> {
     SETTINGS.get()?.proxy.as_ref()
+}
+
+const YOUTUBE_PROXY_ALONE: &str =
+    "youtube_proxy cannot be used together with proxy or ip_block (pick one)";
+
+static YOUTUBE_PROXY: OnceLock<Proxy> = OnceLock::new();
+
+/// Sets `youtube_proxy`, once: the proxy YouTube audio falls back to when YouTube refuses the
+/// direct address. Not together with `proxy` or `ip_block`. Clients made after this
+/// ([`crate::download::shared`], the YouTube client) use it.
+pub fn install_youtube_proxy(proxy: Proxy) -> Result<(), String> {
+    if self::proxy().is_some() || planner().is_some() {
+        return Err(YOUTUBE_PROXY_ALONE.into());
+    }
+    YOUTUBE_PROXY
+        .set(proxy)
+        .map_err(|_| "youtube_proxy was already set".to_string())
+}
+
+/// `youtube_proxy`, if set ([`install_youtube_proxy`]).
+pub fn youtube_proxy() -> Option<&'static Proxy> {
+    YOUTUBE_PROXY.get()
+}
+
+/// The way one YouTube track's requests go: the player request, the probe and every download of
+/// its audio url use the route that resolved it (YouTube binds a stream url to the address that
+/// asked for it).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum YtRoute {
+    /// The normal connection.
+    #[default]
+    Direct,
+    /// Through `youtube_proxy`.
+    Proxy,
+    /// Through the pool proxy with this id ([`crate::pool`]).
+    Pool(u32),
+}
+
+impl YtRoute {
+    /// `direct`, `proxy` or `pool` (logs).
+    pub fn name(self) -> &'static str {
+        match self {
+            YtRoute::Direct => "direct",
+            YtRoute::Proxy => "proxy",
+            YtRoute::Pool(_) => "pool",
+        }
+    }
+
+    /// The pool proxy's id, for a pool route.
+    pub fn pool_id(self) -> Option<u32> {
+        match self {
+            YtRoute::Pool(id) => Some(id),
+            _ => None,
+        }
+    }
+}
+
+/// The route of one track, shared by its downloader ([`crate::download::Downloader::on_route`])
+/// and the refresher of its url: when the url is resolved again over another route, the
+/// downloads that follow switch with it. On a pool route it also holds that proxy's clients
+/// once the track downloads through them, so they are not evicted while it plays.
+#[derive(Clone, Default)]
+pub struct RouteCell(Arc<std::sync::Mutex<CellState>>);
+
+#[derive(Default)]
+struct CellState {
+    route: YtRoute,
+    client: Option<Arc<crate::pool::PoolClient>>,
+}
+
+impl std::fmt::Debug for RouteCell {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("RouteCell").field(&self.get()).finish()
+    }
+}
+
+impl RouteCell {
+    pub fn new(route: YtRoute) -> Self {
+        RouteCell(Arc::new(std::sync::Mutex::new(CellState {
+            route,
+            client: None,
+        })))
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, CellState> {
+        self.0.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    pub fn get(&self) -> YtRoute {
+        self.lock().route
+    }
+
+    pub fn set(&self, route: YtRoute) {
+        let mut s = self.lock();
+        if s.route != route {
+            s.client = None;
+        }
+        s.route = route;
+    }
+
+    /// The clients of pool proxy `id` this track holds, unless the proxy left the pool.
+    pub(crate) fn pool_client(&self, id: u32) -> Option<Arc<crate::pool::PoolClient>> {
+        let mut s = self.lock();
+        if s.client.as_ref().is_some_and(|c| c.is_gone()) {
+            s.client = None;
+        }
+        s.client.clone().filter(|c| c.id() == id)
+    }
+
+    /// The track holds `client` while its route is that proxy.
+    pub(crate) fn hold(&self, client: Arc<crate::pool::PoolClient>) {
+        let mut s = self.lock();
+        if s.route == YtRoute::Pool(client.id()) {
+            s.client = Some(client);
+        }
+    }
+}
+
+/// Where `youtube_proxy` connects for `host`: always the name (the proxy resolves it), whatever
+/// the proxy's scheme. This server may have no IPv6; a name resolved here would hand the proxy an
+/// IPv4 address and defeat its purpose. Only a literal address is handed on as an address.
+fn youtube_proxy_target(host: &str, port: u16) -> Target {
+    match host.parse::<IpAddr>() {
+        Ok(ip) => Target::Addr(SocketAddr::new(ip, port)),
+        Err(_) => Target::Name(host.to_owned(), port),
+    }
 }
 
 pub fn planner() -> Option<&'static RoutePlanner> {
@@ -247,6 +387,27 @@ pub struct Connector {
     /// The normal way (hyper's connector: IPv6 and IPv4 raced, like before the proxy existed).
     direct: HttpConnector<GuardedResolver>,
     public_only: bool,
+    /// The proxy route of `youtube_proxy` ([`Connector::youtube_proxy`]).
+    via: Option<YoutubeProxy>,
+}
+
+/// The proxy of a proxy-route connector, and a count of the connections it could not open.
+#[derive(Clone)]
+struct YoutubeProxy {
+    proxy: Arc<Proxy>,
+    failures: Arc<AtomicU64>,
+    /// How errors name it: `None` is `proxy <scheme://host:port>` (`youtube_proxy`); a pool
+    /// proxy is named by its id only ("pool proxy #12").
+    label: Option<Arc<str>>,
+}
+
+impl YoutubeProxy {
+    fn name(&self) -> String {
+        match &self.label {
+            Some(l) => l.to_string(),
+            None => format!("proxy {}", self.proxy),
+        }
+    }
 }
 
 impl Connector {
@@ -258,8 +419,55 @@ impl Connector {
             resolver: GuardedResolver::new(public_only),
             direct,
             public_only,
+            via: None,
         }
     }
+
+    /// A connector of the `youtube_proxy` route: YouTube's hosts are reached through `proxy`,
+    /// always by name ([`youtube_proxy_target`]); other hosts the normal way. Every connection
+    /// the proxy could not open (TCP, handshake, timeout) adds one to `failures`.
+    pub fn youtube_proxy(public_only: bool, proxy: Proxy, failures: Arc<AtomicU64>) -> Self {
+        Connector {
+            via: Some(YoutubeProxy {
+                proxy: Arc::new(proxy),
+                failures,
+                label: None,
+            }),
+            ..Connector::new(public_only)
+        }
+    }
+
+    /// A connector of a pool proxy ([`crate::pool`]): like [`Connector::youtube_proxy`], but its
+    /// errors say "pool proxy", never its address, nor its id (download errors are classified by
+    /// their text: an id like 1403 must not read as a 403).
+    pub fn pool_proxy(public_only: bool, proxy: Proxy, failures: Arc<AtomicU64>) -> Self {
+        Connector {
+            via: Some(YoutubeProxy {
+                proxy: Arc::new(proxy),
+                failures,
+                label: Some("pool proxy".into()),
+            }),
+            ..Connector::new(public_only)
+        }
+    }
+
+    /// The `youtube_proxy` route's proxy, if `host` goes through it.
+    fn via_for(&self, host: &str) -> Option<&YoutubeProxy> {
+        let all_hosts = SETTINGS.get().is_some_and(|s| s.all_hosts);
+        self.via
+            .as_ref()
+            .filter(|_| all_hosts || (is_youtube_host(host) && !is_local_host(host)))
+    }
+}
+
+/// The host of a url, without IPv6 brackets.
+fn uri_host(uri: &Uri) -> Option<String> {
+    Some(
+        uri.host()?
+            .trim_start_matches('[')
+            .trim_end_matches(']')
+            .to_owned(),
+    )
 }
 
 impl Service<Uri> for Connector {
@@ -273,10 +481,17 @@ impl Service<Uri> for Connector {
 
     fn call(&mut self, uri: Uri) -> Self::Future {
         let this = self.clone();
+        let via = uri_host(&uri).and_then(|h| this.via_for(&h).cloned());
         Box::pin(async move {
             tokio::time::timeout(CONNECT_TIMEOUT, this.connect(uri))
                 .await
-                .map_err(|_| BoxError::from("connect timeout"))?
+                .map_err(|_| match via {
+                    Some(v) => {
+                        v.failures.fetch_add(1, Ordering::Relaxed);
+                        BoxError::from(format!("{}: connect timeout", v.name()))
+                    }
+                    None => BoxError::from("connect timeout"),
+                })?
         })
     }
 }
@@ -296,16 +511,24 @@ impl Connector {
     }
 
     async fn connect(mut self, uri: Uri) -> Result<Conn, BoxError> {
-        let host = uri
-            .host()
-            .ok_or("url has no host")?
-            .trim_start_matches('[')
-            .trim_end_matches(']')
-            .to_owned();
+        let host = uri_host(&uri).ok_or("url has no host")?;
         let port = uri.port_u16().unwrap_or(match uri.scheme_str() {
             Some("https") => 443,
             _ => 80,
         });
+        if let Some(v) = self.via_for(&host) {
+            let target = youtube_proxy_target(&host, port);
+            return match open_tunnel(&v.proxy, &v.name(), &target).await {
+                Ok(stream) => Ok(Conn::new(stream, None)),
+                Err((e, proxy_itself)) => {
+                    // Only the proxy's own failures: a target it cannot reach is not a dead proxy.
+                    if proxy_itself {
+                        v.failures.fetch_add(1, Ordering::Relaxed);
+                    }
+                    Err(e.into())
+                }
+            };
+        }
         let all_hosts = SETTINGS.get().is_some_and(|s| s.all_hosts);
         let local = !all_hosts && is_local_host(&host);
         if let Some(proxy) = proxy().filter(|_| !local) {
@@ -368,18 +591,53 @@ impl Target {
 }
 
 async fn through_proxy(proxy: &Proxy, target: &Target) -> Result<TcpStream, BoxError> {
+    open_tunnel(proxy, &format!("proxy {proxy}"), target)
+        .await
+        .map_err(|(e, _)| BoxError::from(e))
+}
+
+/// A tunnel through `proxy`, named `name` in errors. The error says whether the proxy itself
+/// failed (no connection, a broken or refused handshake) rather than the target it was asked for.
+async fn open_tunnel(
+    proxy: &Proxy,
+    name: &str,
+    target: &Target,
+) -> Result<TcpStream, (String, bool)> {
     let mut stream = TcpStream::connect((proxy.host.as_str(), proxy.port))
         .await
-        .map_err(|e| format!("proxy {proxy}: {e}"))?;
+        .map_err(|e| (format!("{name}: {e}"), true))?;
     let result = match proxy.kind {
         ProxyKind::Http => http_connect(&mut stream, proxy, target).await,
         ProxyKind::Socks5 | ProxyKind::Socks5h => socks5(&mut stream, proxy, target).await,
     };
-    result.map_err(|e| format!("proxy {proxy}: {e}"))?;
+    result.map_err(|e| match e {
+        Handshake::Proxy(e) => (format!("{name}: {e}"), true),
+        Handshake::Target(e) => (format!("{name}: {e}"), false),
+    })?;
     Ok(stream)
 }
 
-async fn http_connect(s: &mut TcpStream, proxy: &Proxy, target: &Target) -> Result<(), String> {
+/// A failed proxy handshake.
+enum Handshake {
+    /// The proxy itself: the connection broke, it is not that kind of proxy, credentials refused.
+    Proxy(String),
+    /// The proxy answered but would not or could not reach the target.
+    Target(String),
+}
+
+impl From<String> for Handshake {
+    fn from(e: String) -> Self {
+        Handshake::Proxy(e)
+    }
+}
+
+impl From<&str> for Handshake {
+    fn from(e: &str) -> Self {
+        Handshake::Proxy(e.to_owned())
+    }
+}
+
+async fn http_connect(s: &mut TcpStream, proxy: &Proxy, target: &Target) -> Result<(), Handshake> {
     let authority = target.authority();
     let mut request = format!("CONNECT {authority} HTTP/1.1\r\nHost: {authority}\r\n");
     if let Some((user, pass)) = &proxy.credentials {
@@ -407,11 +665,11 @@ async fn http_connect(s: &mut TcpStream, proxy: &Proxy, target: &Target) -> Resu
     match code {
         "200" => Ok(()),
         "407" => Err("the proxy wants a user name and password (407)".into()),
-        _ => Err(format!("CONNECT refused: {line}")),
+        _ => Err(Handshake::Target(format!("CONNECT refused: {line}"))),
     }
 }
 
-async fn socks5(s: &mut TcpStream, proxy: &Proxy, target: &Target) -> Result<(), String> {
+async fn socks5(s: &mut TcpStream, proxy: &Proxy, target: &Target) -> Result<(), Handshake> {
     let io = |e: io::Error| e.to_string();
     let greeting: &[u8] = if proxy.credentials.is_some() {
         &[5, 2, 0, 2]
@@ -442,7 +700,7 @@ async fn socks5(s: &mut TcpStream, proxy: &Proxy, target: &Target) -> Result<(),
             }
         }
         0xff => return Err("no accepted authentication method".into()),
-        m => return Err(format!("unsupported authentication method {m}")),
+        m => return Err(format!("unsupported authentication method {m}").into()),
     }
     let mut request = vec![5, 1, 0];
     let port = match target {
@@ -474,7 +732,7 @@ async fn socks5(s: &mut TcpStream, proxy: &Proxy, target: &Target) -> Result<(),
     let mut head = [0u8; 4];
     s.read_exact(&mut head).await.map_err(io)?;
     if head[1] != 0 {
-        return Err(match head[1] {
+        return Err(Handshake::Target(match head[1] {
             1 => "general failure".into(),
             2 => "connection not allowed by the proxy's rules".into(),
             3 => "network unreachable".into(),
@@ -484,14 +742,14 @@ async fn socks5(s: &mut TcpStream, proxy: &Proxy, target: &Target) -> Result<(),
             7 => "command not supported".into(),
             8 => "address type not supported".into(),
             c => format!("error {c}"),
-        });
+        }));
     }
     // The bound address, which is not needed: read past it.
     let skip = match head[3] {
         1 => 4,
         4 => 16,
         3 => usize::from(s.read_u8().await.map_err(io)?),
-        t => return Err(format!("unknown address type {t}")),
+        t => return Err(format!("unknown address type {t}").into()),
     } + 2;
     let mut rest = vec![0u8; skip];
     s.read_exact(&mut rest).await.map_err(io)?;
@@ -662,13 +920,91 @@ mod tests {
     }
 
     #[test]
+    fn youtube_proxy_gets_the_name() {
+        // Never resolved here, whatever the proxy's scheme.
+        assert_eq!(
+            youtube_proxy_target("rr3---sn-abc.googlevideo.com", 443),
+            Target::Name("rr3---sn-abc.googlevideo.com".into(), 443)
+        );
+        assert_eq!(
+            youtube_proxy_target("2001:db8::1", 443),
+            Target::Addr("[2001:db8::1]:443".parse().unwrap())
+        );
+        // Only YouTube's hosts take the proxy route (this test binary never installs settings,
+        // so `all_hosts` is off as in production).
+        let c = Connector::youtube_proxy(
+            false,
+            Proxy::parse("socks5h://192.168.0.10:1080").unwrap(),
+            Default::default(),
+        );
+        for h in [
+            "rr1---sn-x.googlevideo.com",
+            "www.youtube.com",
+            "youtubei.googleapis.com",
+        ] {
+            assert!(c.via_for(h).is_some(), "{h}");
+        }
+        for h in ["api.spotify.com", "127.0.0.1", "localhost", "example.com"] {
+            assert!(c.via_for(h).is_none(), "{h}");
+        }
+        assert!(Connector::new(false).via_for("www.youtube.com").is_none());
+        let cell = RouteCell::new(YtRoute::Proxy);
+        let shared = cell.clone();
+        assert_eq!(shared.get(), YtRoute::Proxy);
+        cell.set(YtRoute::Direct);
+        assert_eq!(shared.get(), YtRoute::Direct);
+        assert_eq!(RouteCell::default().get(), YtRoute::Direct);
+        // A pool route carries its proxy's id.
+        cell.set(YtRoute::Pool(12));
+        assert_eq!(shared.get(), YtRoute::Pool(12));
+        assert_eq!(shared.get().pool_id(), Some(12));
+        assert_eq!(YtRoute::Pool(12).name(), "pool");
+        assert_eq!(format!("{shared:?}"), "RouteCell(Pool(12))");
+    }
+
+    /// A pool proxy's errors say "pool proxy": never its address, user name or password.
+    #[tokio::test]
+    async fn pool_proxy_errors_name_no_address() {
+        // A port nothing listens on, and a proxy that hangs up at once.
+        let closed = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let closed_addr = closed.local_addr().unwrap();
+        drop(closed);
+        let dead = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let dead_addr = dead.local_addr().unwrap();
+        tokio::spawn(async move {
+            while let Ok((c, _)) = dead.accept().await {
+                drop(c);
+            }
+        });
+        for addr in [closed_addr, dead_addr] {
+            let failures: Arc<AtomicU64> = Default::default();
+            let mut c = Connector::pool_proxy(
+                false,
+                Proxy::parse(&format!("socks5h://us%40er:s3cret@{addr}")).unwrap(),
+                failures.clone(),
+            );
+            let e = match c.call("https://www.youtube.com/".parse().unwrap()).await {
+                Ok(_) => panic!("connected through a dead proxy"),
+                Err(e) => error_chain(&*e),
+            };
+            assert!(e.starts_with("pool proxy: "), "{e}");
+            assert!(
+                !e.contains("127.0.0.1") && !e.contains(&addr.port().to_string()),
+                "{e}"
+            );
+            assert!(!e.contains("s3cret") && !e.contains("us@er"), "{e}");
+            assert_eq!(failures.load(Ordering::Relaxed), 1);
+        }
+    }
+
+    #[test]
     fn local_hosts() {
         for h in [
             "localhost",
             "LOCALHOST.",
             "x.localhost",
             "127.0.0.1",
-            "192.168.1.68",
+            "192.168.0.20",
             "::1",
             "fd00::5",
         ] {
@@ -777,6 +1113,46 @@ mod tests {
             "{head}"
         );
         assert!(head.contains("Proxy-Authorization: Basic dXNlcjpwYXNz\r\n"));
+    }
+
+    /// A proxy that answers "host unreachable" worked: only its own failures count.
+    #[tokio::test]
+    async fn a_refused_target_is_not_a_dead_proxy() {
+        let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = l.local_addr().unwrap();
+        tokio::spawn(async move {
+            while let Ok((mut c, _)) = l.accept().await {
+                let mut g = [0u8; 3];
+                if c.read_exact(&mut g).await.is_err() {
+                    continue;
+                }
+                c.write_all(&[5, 0]).await.unwrap();
+                let mut req = [0u8; 4];
+                c.read_exact(&mut req).await.unwrap();
+                let n = c.read_u8().await.unwrap() as usize;
+                let mut rest = vec![0u8; n + 2];
+                c.read_exact(&mut rest).await.unwrap();
+                c.write_all(&[5, 4, 0, 1, 0, 0, 0, 0, 0, 0]).await.unwrap();
+            }
+        });
+        let proxy = Proxy::parse(&format!("socks5h://{addr}")).unwrap();
+        let (e, itself) = open_tunnel(&proxy, "proxy", &Target::Name("a.example".into(), 443))
+            .await
+            .unwrap_err();
+        assert!(e.contains("host unreachable") && !itself, "{e}");
+        // A proxy that hangs up at once: the proxy itself.
+        let dead = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let dead_addr = dead.local_addr().unwrap();
+        tokio::spawn(async move {
+            while let Ok((c, _)) = dead.accept().await {
+                drop(c);
+            }
+        });
+        let proxy = Proxy::parse(&format!("socks5h://{dead_addr}")).unwrap();
+        let (_, itself) = open_tunnel(&proxy, "proxy", &Target::Name("a.example".into(), 443))
+            .await
+            .unwrap_err();
+        assert!(itself);
     }
 
     #[tokio::test]

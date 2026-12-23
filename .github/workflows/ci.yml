@@ -155,9 +155,14 @@ jobs:
           # Raw executable for the SHA-256-verified index.js launcher (binaries only).
           if [ -n "${{ matrix.asset }}" ]; then
             cp "target/dist/${{ matrix.exe }}" "${{ matrix.asset }}"
-            printf 'FILES=%s\n%s\n' "$archive" "${{ matrix.asset }}" >> "$GITHUB_ENV"
+            {
+              echo "FILES<<EOF"
+              echo "$archive"
+              echo "${{ matrix.asset }}"
+              echo "EOF"
+            } >> "$GITHUB_ENV"
           else
-            printf 'FILES=%s\n' "$archive" >> "$GITHUB_ENV"
+            echo "FILES=$archive" >> "$GITHUB_ENV"
           fi
       - uses: softprops/action-gh-release@v2
         with:

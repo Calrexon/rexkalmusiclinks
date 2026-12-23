@@ -217,6 +217,8 @@ pub async fn run(a: Options) -> anyhow::Result<()> {
         cores, "load test starting"
     );
 
+    let c = counters.clone();
+    crate::mem::spawn_reporter(move || c.started.load(Ordering::Relaxed));
     memory_line("load-baseline", 0, 0);
     for cycle in 0..a.cycles {
         for &target in &a.stages {

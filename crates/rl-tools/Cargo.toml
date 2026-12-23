@@ -10,6 +10,8 @@ publish.workspace = true
 [features]
 # The load tool with the packet volume experiment built in (switched on by RL_PACKET_VOLUME=1).
 packet-gain = ["rl-player/packet-gain"]
+# A counting global allocator: `load`'s "mem" lines also carry live heap bytes / allocations.
+alloc-count = []
 
 [dependencies]
 rl-voice = { path = "../rl-voice" }
@@ -41,6 +43,7 @@ rand_core.workspace = true
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
+    "Win32_System_Diagnostics_ToolHelp",
     "Win32_System_ProcessStatus",
     "Win32_System_Threading",
 ] }

@@ -4,7 +4,8 @@
 //! (Bandcamp); and live HLS with MPEG-TS/AAC segments (Twitch). AAC and MP3 are decoded →
 //! 48 kHz → Opus encoded on tokio's blocking pool.
 //! Runs in a separate tokio task; the producer asks with `try_event` **without waiting** (the
-//! network never makes the send path wait).
+//! network never makes the send path wait). Endless internet radio is held back until a few
+//! seconds are queued ([`LIVE_PREROLL`]).
 //!
 //! Seeking: a new source is opened (`open` gets the previous `Info` and the target). If the info
 //! has cues, reading starts from that cluster; if the Cues are at the end of the file, that range
@@ -63,6 +64,19 @@ use self::{
 
 /// Most frames waiting in the read-ahead (250 × 20 ms = 5 s).
 pub const READ_AHEAD: usize = 250;
+/// Frames an endless internet radio stream (a live downloader with ADTS, MP3, Ogg Opus or Ogg
+/// Vorbis) gathers before the first one is handed out (150 × 20 ms = 3 s), and again after the
+/// read-ahead ran completely dry. A radio is sent in real time, so without this the read-ahead
+/// holds next to nothing and every short delivery stall or reconnect is heard; with it playback
+/// runs this far behind live and the stall is covered. A station that sends a few seconds at
+/// once on connect fills it at once. See [`LIVE_PREROLL_MAX_WAIT`].
+pub const LIVE_PREROLL: usize = 150;
+/// The pre-roll gate ([`LIVE_PREROLL`]) opens after this long even if it is not full (a station
+/// slower than real time, a slow connect), and at once when the source has ended (a short file
+/// sent without a length).
+pub const LIVE_PREROLL_MAX_WAIT: Duration = Duration::from_secs(5);
+// The pre-roll must fit in the read-ahead with room for the decoders' batches.
+const _: () = assert!(LIVE_PREROLL + 4 * AAC_BATCH <= READ_AHEAD);
 /// Most bytes downloaded for Cues at the end of the file.
 const MAX_CUES_BYTES: u64 = 4 * 1024 * 1024;
 
@@ -469,6 +483,65 @@ pub enum SourceEvent {
 pub struct NetworkSource {
     receiver: mpsc::Receiver<SourceEvent>,
     task: JoinHandle<()>,
+    /// Endless internet radio only ([`LIVE_PREROLL`]); `None` for everything else.
+    gate: Option<PrerollGate>,
+}
+
+/// Holds back an endless radio stream's events until [`LIVE_PREROLL`] frames are queued, for
+/// at most [`LIVE_PREROLL_MAX_WAIT`] or until the source has ended. `Info` is held too: tokio's
+/// channel cannot be peeked, and the player needs the header only together with the audio.
+///
+/// It closes again only after a complete underrun: the queue found empty while the source still
+/// runs, after at least `LIVE_PREROLL` frames were handed out since it last opened. With a full
+/// pre-roll the queue cannot run dry before that anyway (it held that many), so the count only
+/// matters when the gate opened on the time limit with a thin queue: then the decoders'
+/// batches (16 frames) empty the queue between them, and closing on that would play a fraction
+/// of a second and go silent again. Such a stream plays as it comes, as it did before the gate,
+/// until a pre-roll's worth has gone out; if its queue is still thin then, the next batch gap
+/// closes the gate and the pre-roll is gathered (about 3 s of silence, after about 3 s of
+/// audio). This happens after a time-limit opening with less than a batch queued: a connect
+/// slower than about 4.7 s, or a dropout whose audio comes back more than about 4.7 s after
+/// the queue ran dry. A gap the gate adds is never longer than `LIVE_PREROLL_MAX_WAIT`.
+#[derive(Debug)]
+struct PrerollGate {
+    /// Closed since this instant; `None` when open.
+    closed_since: Option<std::time::Instant>,
+    /// Frames handed out since the gate last opened.
+    given: usize,
+}
+
+impl PrerollGate {
+    fn closed(now: std::time::Instant) -> Self {
+        PrerollGate {
+            closed_since: Some(now),
+            given: 0,
+        }
+    }
+
+    /// While closed: opens it if `queued` frames fill the pre-roll, the source has `ended` or
+    /// the wait is over. Whether it is open.
+    fn try_open(&mut self, queued: usize, ended: bool, now: std::time::Instant) -> bool {
+        let Some(since) = self.closed_since else {
+            return true;
+        };
+        if queued >= LIVE_PREROLL
+            || ended
+            || now.saturating_duration_since(since) >= LIVE_PREROLL_MAX_WAIT
+        {
+            self.closed_since = None;
+            self.given = 0;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// The queue was found empty while the source still runs.
+    fn ran_dry(&mut self, now: std::time::Instant) {
+        if self.closed_since.is_none() && self.given >= LIVE_PREROLL {
+            self.closed_since = Some(now);
+        }
+    }
 }
 
 impl Drop for NetworkSource {
@@ -490,6 +563,12 @@ impl NetworkSource {
         size: Option<u64>,
     ) -> Self {
         let (sender, receiver) = mpsc::channel(READ_AHEAD);
+        let gate = (downloader.config().live
+            && matches!(
+                container,
+                Container::Adts | Container::Mp3 | Container::Ogg | Container::Vorbis
+            ))
+        .then(|| PrerollGate::closed(std::time::Instant::now()));
         let task = tokio::spawn(async move {
             let s = match container {
                 Container::Webm => {
@@ -549,22 +628,67 @@ impl NetworkSource {
                 let _ = sender.send(SourceEvent::Error(e)).await;
             }
         });
-        NetworkSource { receiver, task }
+        NetworkSource {
+            receiver,
+            task,
+            gate,
+        }
     }
 
-    /// Next event without waiting; `None` = none yet.
+    /// Next event without waiting; `None` = none yet (or an internet radio's pre-roll is still
+    /// gathering, [`LIVE_PREROLL`]).
     pub fn try_event(&mut self) -> Option<SourceEvent> {
-        self.receiver.try_recv().ok()
+        let Some(gate) = self.gate.as_mut() else {
+            return self.receiver.try_recv().ok();
+        };
+        if gate.closed_since.is_some()
+            && !gate.try_open(
+                self.receiver.len(),
+                self.task.is_finished(),
+                std::time::Instant::now(),
+            )
+        {
+            return None;
+        }
+        match self.receiver.try_recv() {
+            Ok(e) => {
+                if matches!(e, SourceEvent::Frame { .. }) {
+                    gate.given += 1;
+                }
+                Some(e)
+            }
+            Err(mpsc::error::TryRecvError::Empty) => {
+                if !self.task.is_finished() {
+                    gate.ran_dry(std::time::Instant::now());
+                }
+                None
+            }
+            Err(mpsc::error::TryRecvError::Disconnected) => None,
+        }
     }
 
-    /// Next event, waiting (for tests and tools).
+    /// Next event, waiting (for tests and tools). Not held by the pre-roll gate.
     pub async fn next_event(&mut self) -> Option<SourceEvent> {
         self.receiver.recv().await
     }
 
-    /// Number of frames ready in the read-ahead (approximate).
+    /// Number of frames ready in the read-ahead (approximate); 0 while an internet radio's
+    /// pre-roll is gathering.
     pub fn ready(&self) -> usize {
-        self.receiver.len()
+        match &self.gate {
+            Some(g) if g.closed_since.is_some() => 0,
+            _ => self.receiver.len(),
+        }
+    }
+
+    /// Whether this source has the pre-roll gate (an endless internet radio stream).
+    pub fn has_preroll(&self) -> bool {
+        self.gate.is_some()
+    }
+
+    /// Whether the pre-roll gate is holding the stream back now.
+    pub fn preroll_waiting(&self) -> bool {
+        self.gate.as_ref().is_some_and(|g| g.closed_since.is_some())
     }
 }
 

@@ -336,9 +336,16 @@ impl Player {
 
     /// Play the track from `position_ms`. If something is playing, first `TrackEnded(Replaced)`.
     pub fn play(&self, source: TrackSource, position_ms: u64) {
+        self.play_after(source, position_ms, std::time::Duration::ZERO);
+    }
+
+    /// Like [`Player::play`], but the track is looked up only after `delay`: players brought back
+    /// after a restart start one after another instead of asking YouTube all at once.
+    pub fn play_after(&self, source: TrackSource, position_ms: u64, delay: std::time::Duration) {
         self.send(Command::Play {
             source: InternalSource::External(source),
             position_ms,
+            delay,
         });
     }
 
@@ -348,6 +355,7 @@ impl Player {
         self.send(Command::Play {
             source: InternalSource::Packets(packets),
             position_ms,
+            delay: std::time::Duration::ZERO,
         });
     }
 

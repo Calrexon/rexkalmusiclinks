@@ -26,7 +26,7 @@
 use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use bytes::Bytes;
 use http_body_util::{BodyExt, Empty};
@@ -51,6 +51,13 @@ pub struct Config {
     pub idle_timeout: Duration,
     /// Wait before the first retry; doubled on every failure.
     pub initial_backoff: Duration,
+    /// Least wait after a server said it is overloaded (HTTP 429 or 503): retrying it within
+    /// a second only gets more of the same (a radio station answered six requests in 9 s with
+    /// 429, 10.12.2026). Without `Retry-After` the wait is the larger of this and the normal one.
+    pub busy_backoff: Duration,
+    /// Most wait a 429/503 `Retry-After` may ask for (it is clamped to `busy_backoff..=this`):
+    /// a player would rather give up than wait minutes for its audio.
+    pub busy_backoff_max: Duration,
     /// Number of chunks waiting in the channel (backpressure). A chunk is at most
     /// [`READ_BUFFER`] in size. One is enough: the source keeps 5 s of frames ahead anyway.
     pub channel: usize,
@@ -75,6 +82,8 @@ impl Default for Config {
             retries: 5,
             idle_timeout: Duration::from_secs(10),
             initial_backoff: Duration::from_millis(250),
+            busy_backoff: Duration::from_secs(2),
+            busy_backoff_max: Duration::from_secs(5),
             channel: 1,
             user_agent: "rezaletlink/0.1",
             live: false,
@@ -104,11 +113,18 @@ impl std::error::Error for DownloadError {}
 /// channel: 1000 players 702 → 329 MB; real YouTube downloads still run ~2400× real time.
 const READ_BUFFER: usize = 16 * 1024;
 
-type HttpClient = Client<HttpsConnector<Connector>, Empty<Bytes>>;
+pub(crate) type HttpClient = Client<HttpsConnector<Connector>, Empty<Bytes>>;
 
 #[derive(Clone)]
 pub struct Downloader {
     client: HttpClient,
+    /// The client of the `youtube_proxy` route ([`Downloader::with_youtube_proxy`]): its own
+    /// connection pool.
+    proxy_client: Option<HttpClient>,
+    /// The route of the track this downloader is for ([`Downloader::on_route`]); `None`: direct.
+    route: Option<crate::outbound::RouteCell>,
+    /// The proxy pool a pool route's downloads go through ([`crate::pool`]).
+    pool: Arc<crate::pool::ProxyPool>,
     config: Config,
     /// Reads local files under this folder (canonical) instead of the network.
     local_root: Option<Arc<std::path::PathBuf>>,
@@ -174,21 +190,96 @@ impl fmt::Debug for Downloader {
     }
 }
 
+pub(crate) fn build_client(connector: Connector) -> Result<HttpClient, DownloadError> {
+    let https = hyper_rustls::HttpsConnectorBuilder::new()
+        .with_provider_and_webpki_roots(Arc::new(rustls::crypto::ring::default_provider()))
+        .map_err(|e| DownloadError(format!("TLS config: {e}")))?
+        .https_or_http()
+        .enable_http1()
+        .wrap_connector(connector);
+    Ok(Client::builder(TokioExecutor::new())
+        .http1_max_buf_size(READ_BUFFER)
+        .build(https))
+}
+
 impl Downloader {
     pub fn new(config: Config) -> Result<Self, DownloadError> {
-        let https = hyper_rustls::HttpsConnectorBuilder::new()
-            .with_provider_and_webpki_roots(Arc::new(rustls::crypto::ring::default_provider()))
-            .map_err(|e| DownloadError(format!("TLS config: {e}")))?
-            .https_or_http()
-            .enable_http1()
-            .wrap_connector(Connector::new(config.public_only));
         Ok(Downloader {
-            client: Client::builder(TokioExecutor::new())
-                .http1_max_buf_size(READ_BUFFER)
-                .build(https),
+            client: build_client(Connector::new(config.public_only))?,
+            proxy_client: None,
+            route: None,
+            pool: crate::pool::shared(),
             config,
             local_root: None,
         })
+    }
+
+    /// Another proxy pool than the process-wide one ([`crate::pool::shared`]; tests).
+    pub fn with_proxy_pool(mut self, pool: Arc<crate::pool::ProxyPool>) -> Self {
+        self.pool = pool;
+        self
+    }
+
+    /// Adds the client of the `youtube_proxy` route: YouTube tracks resolved through the proxy
+    /// ([`Downloader::on_route`]) are downloaded through it, on a connection pool of their own.
+    pub fn with_youtube_proxy(
+        mut self,
+        proxy: crate::outbound::Proxy,
+    ) -> Result<Self, DownloadError> {
+        let failures = Arc::new(AtomicU64::new(0));
+        self.proxy_client = Some(build_client(Connector::youtube_proxy(
+            self.config.public_only,
+            proxy,
+            failures,
+        ))?);
+        Ok(self)
+    }
+
+    /// The same downloader for one YouTube track: every request goes over the route in `route`
+    /// (read at each opening, so a url resolved again over the other route is downloaded over
+    /// it). Same connection pools.
+    pub fn on_route(&self, route: crate::outbound::RouteCell) -> Self {
+        Downloader {
+            route: Some(route),
+            ..self.clone()
+        }
+    }
+
+    /// The client of the current route. The proxy route without a proxy client is an error, not
+    /// a silent direct download (the url would not work from the direct address anyway).
+    ///
+    /// A pool route whose proxy left the pool (or the pool was switched off) fails with
+    /// [`pool_proxy_gone`], which every stream handles like an expired url: the url is resolved
+    /// again from the first route.
+    /// On a pool route it also gives that proxy's clients: the stream checks before each
+    /// request that the proxy is still in the pool.
+    #[allow(clippy::type_complexity)]
+    fn route_client(
+        &self,
+    ) -> Result<(HttpClient, Option<Arc<crate::pool::PoolClient>>), DownloadError> {
+        use crate::outbound::YtRoute;
+        let Some(cell) = &self.route else {
+            return Ok((self.client.clone(), None));
+        };
+        match cell.get() {
+            YtRoute::Direct => Ok((self.client.clone(), None)),
+            YtRoute::Proxy => {
+                self.proxy_client.clone().map(|c| (c, None)).ok_or_else(|| {
+                    DownloadError("youtube_proxy is not set up for downloads".into())
+                })
+            }
+            YtRoute::Pool(id) => {
+                let client = match cell.pool_client(id) {
+                    Some(c) => c,
+                    None => {
+                        let c = self.pool.client(id).ok_or_else(pool_proxy_gone)?;
+                        cell.hold(c.clone());
+                        c
+                    }
+                };
+                Ok((client.download_client()?, Some(client)))
+            }
+        }
     }
 
     /// A downloader of local files under `root` only ([`file_url`]); it never touches the network.
@@ -225,24 +316,22 @@ impl Downloader {
     /// A downloader with another User-Agent, on the same connection pool.
     pub fn with_user_agent(&self, user_agent: &'static str) -> Self {
         Downloader {
-            client: self.client.clone(),
             config: Config {
                 user_agent,
                 ..self.config
             },
-            local_root: self.local_root.clone(),
+            ..self.clone()
         }
     }
 
     /// The same downloader for an endless stream ([`Config::live`]).
     pub fn live(&self) -> Self {
         Downloader {
-            client: self.client.clone(),
             config: Config {
                 live: true,
                 ..self.config
             },
-            local_root: self.local_root.clone(),
+            ..self.clone()
         }
     }
 
@@ -281,13 +370,28 @@ impl Downloader {
                 task,
             };
         }
+        let (client, pool) = match self.route_client() {
+            Ok(c) => c,
+            Err(e) => {
+                let task = tokio::spawn(async move {
+                    let _ = sender.send(Err(e)).await;
+                });
+                return DownloadStream {
+                    receiver,
+                    total,
+                    headers,
+                    requests,
+                    task,
+                };
+            }
+        };
         let head = if end.is_none() && start == 0 && !self.config.live {
             heads::take(&url)
         } else {
             None
         };
         let task = tokio::spawn(run(
-            self.client.clone(),
+            client,
             self.config,
             url,
             start,
@@ -297,6 +401,7 @@ impl Downloader {
                 headers: headers.clone(),
                 end,
                 head,
+                pool,
             },
             requests.clone(),
         ));
@@ -316,9 +421,8 @@ impl Downloader {
             ..self.config
         };
         let mut stream = Downloader {
-            client: self.client.clone(),
             config,
-            local_root: self.local_root.clone(),
+            ..self.clone()
         }
         .open(url, start, None, Some(end));
         let mut v = Vec::new();
@@ -381,6 +485,16 @@ impl Downloader {
     }
 }
 
+/// The error of a download on a pool proxy after it left the pool. It says "403" on purpose:
+/// every stream resolves an url again on a 403 (the whole-file stream on any error, a single
+/// range and HLS only on 403), and the new url comes from the first route. No id: the text is
+/// classified, and an id must not change how.
+fn pool_proxy_gone() -> DownloadError {
+    DownloadError(
+        "a pool proxy left the pool (handled like a 403: the url is resolved again)".into(),
+    )
+}
+
 /// Log target of the head prefetch (its lines carry no url, unlike this module's own).
 const HEAD_LOG: &str = "rl_youtube::head";
 
@@ -399,14 +513,24 @@ pub fn head_ready(url: &str) -> bool {
 /// The one downloader every player uses: one TLS config and one connection pool, so keep-alive
 /// connections are reused across tracks and players. (A connection [`Downloader::fetch_head`]
 /// opened is kept only for hyper's default 90 s idle time: the head itself is what makes the next
-/// track start sooner.)
+/// track start sooner.) With `youtube_proxy` ([`crate::outbound::install_youtube_proxy`]) it also
+/// has that route's client, used by the tracks resolved through it ([`Downloader::on_route`]).
 pub fn shared() -> Result<Downloader, DownloadError> {
     static SHARED: std::sync::OnceLock<Downloader> = std::sync::OnceLock::new();
     if let Some(d) = SHARED.get() {
         return Ok(d.clone());
     }
-    let d = Downloader::new(Config::default())?;
+    let mut d = Downloader::new(Config::default())?;
+    if let Some(p) = crate::outbound::youtube_proxy() {
+        d = d.with_youtube_proxy(p.clone())?;
+    }
     Ok(SHARED.get_or_init(|| d).clone())
+}
+
+/// The prefetched audio-head cache now: `(entries, bytes)`; `bytes` counts the heads that have
+/// arrived (those still on their way hold none yet). Locks the cache briefly (diagnostics).
+pub fn head_cache_usage() -> (usize, usize) {
+    heads::usage()
 }
 
 /// Heads fetched ahead, by url; each is used once.
@@ -492,6 +616,15 @@ mod heads {
             old.abort();
         }
         true
+    }
+
+    pub(super) fn usage() -> (usize, usize) {
+        let m = map().lock().unwrap_or_else(|p| p.into_inner());
+        let bytes = m
+            .values()
+            .filter_map(|(_, h, _)| h.peek().and_then(|b| b.as_ref()).map(Bytes::len))
+            .sum();
+        (m.len(), bytes)
     }
 
     /// Whether the head of `url` has arrived.
@@ -618,8 +751,83 @@ enum Outcome {
         progressed: bool,
         error: Option<String>,
     },
+    /// The server is overloaded (HTTP 429 or 503): retried like `Continue` without progress,
+    /// but more slowly ([`Config::busy_backoff`]).
+    Busy {
+        error: String,
+        /// What its `Retry-After` header asked for, if it had one that parses.
+        retry_after: Option<Duration>,
+    },
     /// Receiver gone or unrecoverable error.
     Stop,
+}
+
+/// Wait before the next attempt after a 429/503: what `Retry-After` asked for, clamped to
+/// `busy_backoff..=busy_backoff_max`; without it, the normal `backoff` but at least
+/// `busy_backoff`.
+fn busy_wait(config: &Config, backoff: Duration, retry_after: Option<Duration>) -> Duration {
+    match retry_after {
+        // Not `clamp`: it panics if a config has the bounds the wrong way round.
+        Some(asked) => asked.max(config.busy_backoff).min(config.busy_backoff_max),
+        None => backoff.max(config.busy_backoff),
+    }
+}
+
+/// A `Retry-After` value: delta-seconds (`120`) or an IMF-fixdate HTTP-date
+/// (`Sun, 06 Nov 1994 08:49:37 GMT`) after `now`. Anything else (a date in the past, the obsolete
+/// RFC 850 and asctime date forms, garbage) is `None`.
+fn retry_after(value: &str, now: SystemTime) -> Option<Duration> {
+    let value = value.trim();
+    if !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit()) {
+        return value.parse().ok().map(Duration::from_secs);
+    }
+    let at = SystemTime::UNIX_EPOCH + Duration::from_secs(imf_fixdate(value)?);
+    at.duration_since(now).ok().filter(|d| !d.is_zero())
+}
+
+/// Seconds since 1970 of an IMF-fixdate (`Sun, 06 Nov 1994 08:49:37 GMT`, RFC 9110 5.6.7).
+fn imf_fixdate(value: &str) -> Option<u64> {
+    let mut parts = value.split(' ');
+    let (_weekday, day, month, year, time, zone) = (
+        parts.next().filter(|w| w.len() == 4 && w.ends_with(','))?,
+        parts.next().filter(|d| d.len() == 2)?,
+        parts.next()?,
+        parts.next().filter(|y| y.len() == 4)?,
+        parts.next().filter(|t| t.len() == 8)?,
+        parts.next()?,
+    );
+    if zone != "GMT" || parts.next().is_some() {
+        return None;
+    }
+    let number = |s: &str| -> Option<u64> {
+        s.bytes()
+            .all(|b| b.is_ascii_digit())
+            .then(|| s.parse().ok())
+            .flatten()
+    };
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let month = MONTHS.iter().position(|m| *m == month)? as u64 + 1;
+    let (day, year) = (number(day)?, number(year)?);
+    let mut hms = time.split(':');
+    let (h, m, s) = (
+        number(hms.next()?)?,
+        number(hms.next()?)?,
+        number(hms.next()?)?,
+    );
+    if !(1..=31).contains(&day) || year < 1970 || h > 23 || m > 59 || s > 60 {
+        return None;
+    }
+    // Days from 1970-01-01 to the date (Howard Hinnant's `days_from_civil`).
+    let y = if month <= 2 { year - 1 } else { year };
+    let era = y / 400;
+    let yoe = y - era * 400;
+    let mp = (month + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = (era * 146_097 + doe).checked_sub(719_468)?;
+    Some(days * 86_400 + h * 3600 + m * 60 + s)
 }
 
 /// What a download task shares with its stream.
@@ -631,6 +839,9 @@ struct Shared {
     end: Option<u64>,
     /// The first bytes, fetched ahead ([`Downloader::fetch_head`]; maybe still on the way).
     head: Option<heads::Head>,
+    /// The pool proxy the stream goes through: once it leaves the pool, the stream stops with
+    /// [`pool_proxy_gone`] before its next request (the url is then resolved again).
+    pool: Option<Arc<crate::pool::PoolClient>>,
 }
 
 async fn run(
@@ -667,34 +878,43 @@ async fn run(
             Some(t) => (pos + config.chunk - 1).min(t - 1),
             None => pos + config.chunk - 1,
         };
+        if let Some(p) = shared.pool.as_ref().filter(|p| p.is_gone()) {
+            debug!(pool_id = p.id(), "pool proxy left the pool: stream stopped");
+            let _ = sender.send(Err(pool_proxy_gone())).await;
+            return;
+        }
         request_counter.fetch_add(1, Ordering::Relaxed);
         let outcome = single_request(&client, &config, &url, &mut pos, end, &sender, &shared).await;
-        match outcome {
+        let (progressed, error, busy) = match outcome {
             Outcome::Finished | Outcome::Stop => return,
-            Outcome::Continue { progressed, error } => {
-                if progressed {
-                    failures = 0;
-                }
-                if let Some(e) = error {
-                    failures += 1;
-                    if failures > config.retries {
-                        let _ = sender
-                            .send(Err(DownloadError(format!(
-                                "no progress in {} attempts, last error: {e}",
-                                config.retries + 1
-                            ))))
-                            .await;
-                        return;
-                    }
-                    let wait = config.initial_backoff * 2u32.pow(failures - 1).min(64);
-                    if config.speculative {
-                        debug!(target: HEAD_LOG, pos, attempt = failures, %e, "head fetch interrupted, will retry");
-                    } else {
-                        warn!(pos, attempt = failures, %e, ?wait, "download interrupted, will retry");
-                    }
-                    tokio::time::sleep(wait).await;
-                }
+            Outcome::Continue { progressed, error } => (progressed, error, None),
+            Outcome::Busy { error, retry_after } => (false, Some(error), Some(retry_after)),
+        };
+        if progressed {
+            failures = 0;
+        }
+        if let Some(e) = error {
+            failures += 1;
+            if failures > config.retries {
+                let _ = sender
+                    .send(Err(DownloadError(format!(
+                        "no progress in {} attempts, last error: {e}",
+                        config.retries + 1
+                    ))))
+                    .await;
+                return;
             }
+            let backoff = config.initial_backoff * 2u32.pow(failures - 1).min(64);
+            let wait = match busy {
+                Some(asked) => busy_wait(&config, backoff, asked),
+                None => backoff,
+            };
+            if config.speculative {
+                debug!(target: HEAD_LOG, pos, attempt = failures, %e, "head fetch interrupted, will retry");
+            } else {
+                warn!(pos, attempt = failures, %e, ?wait, "download interrupted, will retry");
+            }
+            tokio::time::sleep(wait).await;
         }
     }
 }
@@ -839,7 +1059,19 @@ async fn single_request(
                 .await;
             return Outcome::Stop;
         }
-        s if s.is_server_error() || s == StatusCode::TOO_MANY_REQUESTS => {
+        // Overloaded: retried, but not at once ([`Config::busy_backoff`]).
+        s @ (StatusCode::TOO_MANY_REQUESTS | StatusCode::SERVICE_UNAVAILABLE) => {
+            let asked = response
+                .headers()
+                .get(header::RETRY_AFTER)
+                .and_then(|v| v.to_str().ok())
+                .and_then(|v| retry_after(v, SystemTime::now()));
+            return Outcome::Busy {
+                error: format!("HTTP {s}"),
+                retry_after: asked,
+            };
+        }
+        s if s.is_server_error() => {
             return Outcome::Continue {
                 progressed: false,
                 error: Some(format!("HTTP {s}")),
@@ -926,6 +1158,68 @@ mod tests {
         assert_eq!(content_range_total("bytes 0-99/1234"), Some(1234));
         assert_eq!(content_range_total("bytes */1234"), Some(1234));
         assert_eq!(content_range_total("bytes 0-99/*"), None);
+    }
+
+    #[test]
+    fn retry_after_values() {
+        let now = SystemTime::UNIX_EPOCH + Duration::from_secs(784_111_777); // 1994-11-06 08:49:37
+        assert_eq!(retry_after("120", now), Some(Duration::from_secs(120)));
+        assert_eq!(retry_after(" 1 ", now), Some(Duration::from_secs(1)));
+        assert_eq!(retry_after("0", now), Some(Duration::ZERO));
+        assert_eq!(
+            imf_fixdate("Sun, 06 Nov 1994 08:49:37 GMT"),
+            Some(784_111_777)
+        );
+        assert_eq!(imf_fixdate("Thu, 01 Jan 1970 00:00:00 GMT"), Some(0));
+        assert_eq!(
+            imf_fixdate("Tue, 29 Feb 2028 23:59:59 GMT"),
+            Some(1_835_481_599)
+        );
+        assert_eq!(
+            retry_after("Sun, 06 Nov 1994 08:49:40 GMT", now),
+            Some(Duration::from_secs(3))
+        );
+        assert_eq!(
+            retry_after("Mon, 07 Nov 1994 08:49:37 GMT", now),
+            Some(Duration::from_secs(86_400))
+        );
+        // Now or in the past: nothing to wait for.
+        assert_eq!(retry_after("Sun, 06 Nov 1994 08:49:37 GMT", now), None);
+        assert_eq!(retry_after("Sat, 05 Nov 1994 08:49:37 GMT", now), None);
+        for garbage in [
+            "",
+            "soon",
+            "-5",
+            "1.5",
+            "99999999999999999999999",
+            "Sun, 06 Nov 1994 08:49:40 UTC",
+            "Sun, 06 Foo 1994 08:49:40 GMT",
+            "Sun, 6 Nov 1994 08:49:40 GMT",
+            "Sun, 06 Nov 1994 25:49:40 GMT",
+            "Sun, 06 Nov 1994 08:49:40 GMT extra",
+            "Sunday, 06-Nov-94 08:49:37 GMT",
+            "Sun Nov  6 08:49:37 1994",
+        ] {
+            assert_eq!(retry_after(garbage, now), None, "{garbage:?}");
+        }
+    }
+
+    #[test]
+    fn busy_waits() {
+        let c = Config {
+            busy_backoff: Duration::from_secs(2),
+            busy_backoff_max: Duration::from_secs(5),
+            ..Config::default()
+        };
+        let ms = Duration::from_millis;
+        // Without Retry-After: the normal backoff, at least `busy_backoff` (2+2+2+2+4 s).
+        assert_eq!(busy_wait(&c, ms(250), None), ms(2000));
+        assert_eq!(busy_wait(&c, ms(4000), None), ms(4000));
+        assert_eq!(busy_wait(&c, ms(16000), None), ms(16000));
+        // With it: clamped.
+        assert_eq!(busy_wait(&c, ms(250), Some(ms(1000))), ms(2000));
+        assert_eq!(busy_wait(&c, ms(250), Some(ms(3000))), ms(3000));
+        assert_eq!(busy_wait(&c, ms(250), Some(ms(120_000))), ms(5000));
     }
 
     #[tokio::test]

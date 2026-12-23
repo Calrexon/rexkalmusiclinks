@@ -43,7 +43,7 @@ const MAX_BODY: usize = 4 * 1024 * 1024;
 /// Most time a request body may take to arrive.
 const BODY_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
 
-fn json_reply(status: StatusCode, v: &Value) -> Reply {
+pub(crate) fn json_reply(status: StatusCode, v: &Value) -> Reply {
     let mut r = Response::new(Full::new(Bytes::from(v.to_string())));
     *r.status_mut() = status;
     r.headers_mut().insert(
@@ -54,7 +54,7 @@ fn json_reply(status: StatusCode, v: &Value) -> Reply {
 }
 
 /// Lavalink v4 error format: `timestamp, status, error, message, path`.
-fn error(status: StatusCode, message: &str, path: &str) -> Reply {
+pub(crate) fn error(status: StatusCode, message: &str, path: &str) -> Reply {
     json_reply(
         status,
         &json!({
@@ -74,7 +74,7 @@ fn empty(status: StatusCode) -> Reply {
 }
 
 /// Query parameter (percent-decoded). Unknown ones like `trace` are ignored.
-fn query_param(query: &str, name: &str) -> Option<String> {
+pub(crate) fn query_param(query: &str, name: &str) -> Option<String> {
     query
         .split('&')
         .filter_map(|p| p.split_once('=').or(Some((p, ""))))
@@ -93,6 +93,10 @@ pub(crate) async fn handle(state: Arc<State>, request: Request<Incoming>) -> Rep
             Method::GET | Method::HEAD => health(&state),
             _ => error(StatusCode::METHOD_NOT_ALLOWED, "Method Not Allowed", &path),
         };
+    }
+    // The admin dashboard has its own password (`dashboard_password`), not the node password.
+    if path == "/" || path == "/dashboard" || path.starts_with("/dashboard/") {
+        return crate::dashboard::handle(&state, request, &path);
     }
     let mut authorization = request_header(&request, "authorization");
     if path == "/metrics" {

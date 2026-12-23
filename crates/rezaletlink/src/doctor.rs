@@ -131,6 +131,12 @@ fn config(path: &Path, r: &mut Report) -> Option<Settings> {
     if let Some(p) = &a.proxy {
         r.ok("outbound", format!("source requests through {p}"));
     }
+    if let Some(p) = &a.youtube_proxy {
+        r.ok(
+            "outbound",
+            format!("YouTube audio through {p} when YouTube refuses the direct address"),
+        );
+    }
     if let Some((block, strategy)) = &a.ip_block {
         r.ok(
             "outbound",
@@ -142,6 +148,18 @@ fn config(path: &Path, r: &mut Report) -> Option<Settings> {
             "password",
             "the password is short; anyone who guesses it can use the server",
         );
+    }
+    if let Some(dp) = &a.dashboard_password {
+        r.ok(
+            "dashboard",
+            format!("http://{}/dashboard (separate password)", a.listen),
+        );
+        if dp.len() < 8 {
+            r.warn(
+                "dashboard",
+                "dashboard_password is short; use a longer password to keep the dashboard private",
+            );
+        }
     }
     Some(a)
 }
@@ -158,15 +176,23 @@ pub fn check(path: &Path) -> bool {
     r.end()
 }
 
+/// Whether a TCP connection to the proxy opens.
+async fn proxy_answers(r: &mut Report, what: &str, p: &rl_youtube::outbound::Proxy) {
+    let connect = tokio::net::TcpStream::connect((p.host.as_str(), p.port));
+    match tokio::time::timeout(Duration::from_secs(10), connect).await {
+        Ok(Ok(_)) => r.ok(what, format!("{p} answers")),
+        Ok(Err(e)) => r.fail(what, format!("cannot reach {p}: {e}")),
+        Err(_) => r.fail(what, format!("cannot reach {p}: timed out")),
+    }
+}
+
 /// The proxy answers / the server may send from the block's addresses.
 async fn outbound(r: &mut Report) {
     if let Some(p) = rl_youtube::outbound::proxy() {
-        let connect = tokio::net::TcpStream::connect((p.host.as_str(), p.port));
-        match tokio::time::timeout(Duration::from_secs(10), connect).await {
-            Ok(Ok(_)) => r.ok("proxy", format!("{p} answers")),
-            Ok(Err(e)) => r.fail("proxy", format!("cannot reach {p}: {e}")),
-            Err(_) => r.fail("proxy", format!("cannot reach {p}: timed out")),
-        }
+        proxy_answers(r, "proxy", p).await;
+    }
+    if let Some(p) = rl_youtube::outbound::youtube_proxy() {
+        proxy_answers(r, "youtube_proxy", p).await;
     }
     if let Some(planner) = rl_youtube::outbound::planner() {
         let ip = planner.pick();
@@ -236,9 +262,13 @@ pub async fn doctor(path: &Path) -> bool {
         Ok(Ok(u)) => r.ok(
             "youtube",
             format!(
-                "audio url resolved in {} ms (client {}, signature solver {solver})",
+                "audio url resolved in {} ms (client {}, {}signature solver {solver})",
                 t.elapsed().as_millis(),
-                u.client.name()
+                u.client.name(),
+                youtube
+                    .route_label(u.route)
+                    .map(|r| format!("route {r}, "))
+                    .unwrap_or_default()
             ),
         ),
         Ok(Err(e)) => r.fail(

@@ -26,6 +26,9 @@ sha2.workspace = true
 plugins = ["dep:rl-plugins"]
 # Experimental: volume changes inside the Opus packet instead of re-encoding (`RL_PACKET_VOLUME=1`).
 packet-gain = ["rl-player/packet-gain"]
+# Diagnostics: a counting allocator and a `memory` log line every 10 minutes (live heap bytes,
+# private bytes, cache sizes). Off in release builds.
+mem-report = []
 
 [lints]
 workspace = true

@@ -4,7 +4,9 @@ use super::*;
 
 /// A plain MP3 file: the header (Xing / Info frame, first audio frame) is read at the first
 /// opening; a seek starts a few frames before the target (CBR position from the bit rate, VBR
-/// from the Xing table) and drops the output before it.
+/// from the Xing table) and drops the output before it. An endless radio (a live downloader)
+/// cannot seek: it plays what it receives at once on the connection that read the header, timed
+/// from the target (see `run_adts`).
 pub(super) async fn run_mp3(
     downloader: &Downloader,
     url: Arc<StreamUrl>,
@@ -13,6 +15,7 @@ pub(super) async fn run_mp3(
     size: Option<u64>,
     sender: &mpsc::Sender<SourceEvent>,
 ) -> Result<(), String> {
+    let live = downloader.config().live;
     // Frames already read while looking at the header (kept if playing from the start).
     let mut pending: Vec<Vec<u8>> = Vec::new();
     let mut opened: Option<(RefreshingStream, FrameReader)> = None;
@@ -44,7 +47,7 @@ pub(super) async fn run_mp3(
                 size: stream.total(),
                 xing,
             });
-            if target_ms == 0 {
+            if target_ms == 0 || live {
                 opened = Some((stream, reader));
             }
             i
@@ -58,7 +61,16 @@ pub(super) async fn run_mp3(
         return Ok(());
     }
     let (mut stream, mut reader, start_ms) = match opened {
-        Some((s, r)) => (s, r, 0),
+        // From the start of a file (the target is 0), or a radio's first frames.
+        Some((s, r)) => (s, r, target_ms),
+        // A seek on a radio (its header known): the stream as it comes, timed from the target.
+        // A position from the header (a length in an Info frame, the bit rate) means nothing
+        // here.
+        None if live => (
+            RefreshingStream::open(downloader, url.clone(), 0, None),
+            FrameReader::new(),
+            target_ms,
+        ),
         None => {
             pending.clear();
             let pos = info.seek(target_ms);

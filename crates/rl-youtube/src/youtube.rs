@@ -22,6 +22,7 @@ use tracing::{debug, info, warn};
 use crate::cipher::Cipher;
 use crate::http::Http;
 use crate::innertube::{Client, Format, InnerTube, VideoInfo};
+use crate::outbound::YtRoute;
 use crate::prefetch::Prefetch;
 use crate::signature::Signer;
 
@@ -380,6 +381,9 @@ pub struct AudioUrl {
     /// A live stream: `url` is its HLS master playlist (`hlsManifestUrl`) and `format` only
     /// names it (itag 0, no length).
     pub live: bool,
+    /// The route that resolved the url: everything done with it (downloads, the head fetched
+    /// ahead, HLS) must use the same one ([`crate::download::Downloader::on_route`]).
+    pub route: YtRoute,
 }
 
 /// Size of the range [`YouTube::probe`] asks for.
@@ -423,6 +427,294 @@ pub struct YouTube {
     order: Vec<Client>,
     /// Audio urls resolved when the track was loaded, before the play command.
     prefetched: Prefetch<AudioUrl>,
+    /// `youtube_proxy`: the fallback route for audio urls.
+    proxy_route: Option<ProxyRoute>,
+    /// The direct route's resolve limit and session renewal.
+    direct: RouteSession,
+    /// Counters of finished resolves (the process-wide ones unless a test gives its own).
+    health: Arc<crate::health::Health>,
+    /// The proxy pool, the last route of audio urls (the process-wide one unless a test gives
+    /// its own; empty and unused outside hosted mode).
+    pool: Arc<crate::pool::ProxyPool>,
+}
+
+/// Audio url resolves that run at once over one route; the others wait their turn. A burst of
+/// concurrent resolves on a new session (a restart restoring every player at once) gets that
+/// session flagged by YouTube (seen live 19.12.2026: 14 at once all refused, one by one fine).
+pub const RESOLVES_PER_ROUTE: usize = 2;
+
+/// Least time between two renewals of a route's visitor id ([`YouTube::with_session_renewal`]).
+pub const SESSION_RENEWAL_INTERVAL: Duration = Duration::from_secs(60);
+
+/// Longest a resolve waits for its turn on one route ([`RESOLVES_PER_ROUTE`]); then it fails
+/// with [`QUEUE_BUSY`] ([`YouTube::with_resolve_queue_wait`]). Only the wait is bounded, not the
+/// resolve itself.
+pub const RESOLVE_QUEUE_WAIT: Duration = Duration::from_secs(60);
+
+/// Start of the error of a resolve that waited [`RESOLVE_QUEUE_WAIT`] without getting its turn.
+/// It is about this server, not YouTube's answer: no fallback route, hold or session renewal.
+pub const QUEUE_BUSY: &str = "YouTube is busy on this server: ";
+
+/// What one route keeps besides its InnerTube client: the permits of its resolves, how many wait
+/// for one, and when its visitor id was last renewed.
+#[derive(Clone)]
+pub(crate) struct RouteSession {
+    permits: Arc<tokio::sync::Semaphore>,
+    waiting: Arc<std::sync::atomic::AtomicUsize>,
+    queue_wait: Duration,
+    renewed: Arc<std::sync::Mutex<Option<Instant>>>,
+    interval: Duration,
+}
+
+/// Counts a resolve in [`RouteSession::waiting`] while it waits (also if it is dropped).
+struct Waiting<'a>(&'a std::sync::atomic::AtomicUsize);
+
+impl Drop for Waiting<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+impl RouteSession {
+    fn new() -> Self {
+        RouteSession {
+            permits: Arc::new(tokio::sync::Semaphore::new(RESOLVES_PER_ROUTE)),
+            waiting: Default::default(),
+            queue_wait: RESOLVE_QUEUE_WAIT,
+            renewed: Default::default(),
+            interval: SESSION_RENEWAL_INTERVAL,
+        }
+    }
+
+    /// One of the route's permits, waiting at most `queue_wait`; on timeout the error says how
+    /// many other resolves were ahead (running or waiting).
+    async fn turn(&self) -> Result<tokio::sync::SemaphorePermit<'_>, RouteFailure> {
+        use std::sync::atomic::Ordering;
+        let fail = |text: String, busy| RouteFailure {
+            errors: vec![text],
+            refused: false,
+            proxy_down: false,
+            busy,
+            local: false,
+        };
+        self.waiting.fetch_add(1, Ordering::Relaxed);
+        let _waiting = Waiting(&self.waiting);
+        match tokio::time::timeout(self.queue_wait, self.permits.acquire()).await {
+            Ok(Ok(p)) => Ok(p),
+            // Never closed.
+            Ok(Err(_)) => Err(fail("resolver stopped".into(), false)),
+            Err(_) => {
+                let running = RESOLVES_PER_ROUTE.saturating_sub(self.permits.available_permits());
+                let others = self.waiting.load(Ordering::Relaxed).saturating_sub(1);
+                let n = running + others;
+                let songs = if n == 1 { "song was" } else { "songs were" };
+                Err(fail(
+                    format!("{QUEUE_BUSY}{n} {songs} already waiting; try again"),
+                    true,
+                ))
+            }
+        }
+    }
+
+    /// Whether a refused session may be renewed now (at most once per `interval`); if so, the
+    /// time is taken.
+    fn renewal_due(&self) -> bool {
+        let mut r = self.renewed.lock().unwrap_or_else(|p| p.into_inner());
+        let now = Instant::now();
+        if r.is_some_and(|at| now.duration_since(at) < self.interval) {
+            return false;
+        }
+        *r = Some(now);
+        true
+    }
+}
+
+/// How long the direct route is held after YouTube refused it ([`YouTube::with_hold_times`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HoldTimes {
+    /// The first hold; it doubles each time direct is refused again right after one, up to `max`.
+    pub first: Duration,
+    pub max: Duration,
+}
+
+impl Default for HoldTimes {
+    fn default() -> Self {
+        HoldTimes {
+            first: Duration::from_secs(15 * 60),
+            max: Duration::from_secs(120 * 60),
+        }
+    }
+}
+
+/// The `youtube_proxy` route: its own InnerTube client (own connections, own visitor id) and the
+/// hold of the direct route.
+#[derive(Clone)]
+struct ProxyRoute {
+    it: InnerTube,
+    hold: Arc<std::sync::Mutex<Hold>>,
+    times: HoldTimes,
+    session: RouteSession,
+}
+
+/// While `until` is ahead, audio urls are resolved through the proxy without trying direct.
+#[derive(Debug, Default)]
+struct Hold {
+    until: Option<Instant>,
+    /// The last hold's length; `None` once direct worked again.
+    last: Option<Duration>,
+}
+
+/// "15 min", or seconds for a short (test) hold.
+fn minutes(d: Duration) -> String {
+    if d >= Duration::from_secs(60) {
+        format!("{} min", d.as_secs() / 60)
+    } else {
+        format!("{} s", d.as_secs_f32())
+    }
+}
+
+impl ProxyRoute {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Hold> {
+        self.hold.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    fn direct_held(&self) -> bool {
+        self.lock().until.is_some_and(|u| Instant::now() < u)
+    }
+
+    /// YouTube refused the direct address: hold it (unless a hold is already running; several
+    /// resolves failing at once count once). Whether a hold was started.
+    fn direct_refused(&self) -> bool {
+        let mut h = self.lock();
+        let now = Instant::now();
+        if h.until.is_some_and(|u| now < u) {
+            return false;
+        }
+        let hold = match h.last {
+            Some(d) => (d * 2).min(self.times.max),
+            None => self.times.first,
+        };
+        h.last = Some(hold);
+        h.until = Some(now + hold);
+        info!(
+            "YouTube refuses the direct address: using youtube_proxy for {}",
+            minutes(hold)
+        );
+        true
+    }
+
+    /// Direct gave an audio url: the hold ends and starts from the first length next time.
+    fn direct_worked(&self) {
+        let mut h = self.lock();
+        if h.last.is_some() {
+            h.last = None;
+            h.until = None;
+            info!("YouTube accepts the direct address again: youtube_proxy is no longer used");
+        }
+    }
+}
+
+/// Why no client of one route gave an audio url.
+struct RouteFailure {
+    errors: Vec<String>,
+    /// One of the answers is about the address, not the video: the probe's 403, a bot check, a
+    /// 429.
+    refused: bool,
+    /// The route's proxy could not open a connection.
+    proxy_down: bool,
+    /// The resolve did not get its turn in time ([`RESOLVE_QUEUE_WAIT`]): YouTube was not asked.
+    busy: bool,
+    /// YouTube was not asked for a reason of this server (a pool proxy that left the list).
+    local: bool,
+}
+
+impl RouteFailure {
+    /// A failure that did not reach YouTube for a reason of this server.
+    fn local(text: String) -> Self {
+        RouteFailure {
+            errors: vec![text],
+            refused: false,
+            proxy_down: false,
+            busy: false,
+            local: true,
+        }
+    }
+
+    /// YouTube answered about the video itself (private, removed, age, region, …): no other
+    /// route would get another answer.
+    fn about_the_video(&self) -> bool {
+        !self.refused && !self.proxy_down && !self.busy && !self.local
+    }
+
+    fn text(&self) -> String {
+        if self.busy {
+            // Not a YouTube answer: shown as it is (`explain` leaves it alone).
+            return self.errors.join("; ");
+        }
+        format!("{NO_AUDIO_URL}{}", self.errors.join("; "))
+    }
+}
+
+/// The error when both routes were tried: both lists of answers. A route that did not get its
+/// turn says so alone ("try again" is what helps).
+fn both_failed(direct: &RouteFailure, proxy: &RouteFailure) -> String {
+    if let Some(busy) = [direct, proxy].into_iter().find(|f| f.busy) {
+        return busy.text();
+    }
+    format!(
+        "{NO_AUDIO_URL}direct: {}; through youtube_proxy: {}",
+        direct.errors.join("; "),
+        proxy.errors.join("; ")
+    )
+}
+
+/// Why the routes before the pool gave no audio url: the error as it reads without the pool,
+/// and each route's failure, named as in that error.
+struct Earlier {
+    text: String,
+    failures: Vec<(&'static str, RouteFailure)>,
+}
+
+impl Earlier {
+    fn one(name: &'static str, f: RouteFailure) -> Self {
+        Earlier {
+            text: f.text(),
+            failures: vec![(name, f)],
+        }
+    }
+
+    /// Whether the pool may be tried: every earlier route failed, at least one was refused by
+    /// address, and none was busy or answered about the video. (A dead `youtube_proxy` is
+    /// neither: it never reached YouTube.)
+    fn pool_may_help(&self) -> bool {
+        let f = || self.failures.iter().map(|(_, f)| f);
+        f().any(|f| f.refused) && !f().any(|f| f.busy || f.about_the_video())
+    }
+}
+
+/// The error when the pool was tried too: every route's answers, pool proxies by id only.
+fn pool_failed(earlier: &Earlier, pool: &[(u32, RouteFailure)]) -> String {
+    let mut parts: Vec<String> = earlier
+        .failures
+        .iter()
+        .map(|(name, f)| format!("{name}: {}", f.errors.join("; ")))
+        .collect();
+    parts.extend(
+        pool.iter()
+            .map(|(id, f)| format!("through pool proxy #{id}: {}", f.errors.join("; "))),
+    );
+    format!("{NO_AUDIO_URL}{}", parts.join("; "))
+}
+
+/// An [`Http`] error below HTTP: no connection, a broken tunnel or TLS, a connection closed
+/// before the answer, a timeout. (Statuses and bodies that are not JSON are answers.)
+fn is_transport_error(e: &str) -> bool {
+    e.starts_with("connection:") || e.starts_with("body:") || e == "timeout"
+}
+
+/// A player answer saying the address is refused: an HTTP 429, or the bot check.
+fn refuses_the_address(text: &str) -> bool {
+    text.contains("HTTP 429") || text.contains("not a bot")
 }
 
 /// How long a prefetched audio url may be used (googlevideo urls live for hours).
@@ -501,7 +793,7 @@ pub fn explain(error: &str) -> Option<Explained> {
         (
             "YouTube is blocking the music server right now, so other songs may fail too. The server's owner needs to fix this.",
             Some(
-                "YouTube flagged this server's IP address and asks it to sign in (\"confirm you're not a bot\"). It may lift after a few hours; to fix it for good, set `proxy` or `ip_block` (see \"Outgoing connections\" in the docs).",
+                "YouTube flagged this server's IP address and asks it to sign in (\"confirm you're not a bot\"). It may lift after a few hours; to fix it for good, set `proxy` or `ip_block`, or `youtube_proxy` as a fallback for YouTube audio only (see \"Outgoing connections\" in the docs).",
             ),
         )
     } else if has(&["connection:", "timeout"]) {
@@ -532,6 +824,11 @@ impl YouTube {
         Self::with_signer(http, cipher.map(Signer::Remote))
     }
 
+    /// Live engines of the local signature solver; `None` without one (yt-cipher or no solver).
+    pub fn signature_engines(&self) -> Option<usize> {
+        self.signer.as_ref().and_then(Signer::engines)
+    }
+
     /// Choosing the signature solver (local or yt-cipher).
     pub fn with_signer(http: Http, signer: Option<Signer>) -> Self {
         YouTube {
@@ -540,7 +837,34 @@ impl YouTube {
             script: Arc::new(Mutex::new(None)),
             order: AUDIO_CLIENT_ORDER.to_vec(),
             prefetched: Prefetch::new(PREFETCH_TTL, PREFETCH_CAPACITY),
+            proxy_route: None,
+            direct: RouteSession::new(),
+            health: crate::health::shared(),
+            pool: crate::pool::shared(),
         }
+    }
+
+    /// Another proxy pool than the process-wide one ([`crate::pool::shared`]; tests).
+    pub fn with_proxy_pool(mut self, pool: Arc<crate::pool::ProxyPool>) -> Self {
+        self.pool = pool;
+        self
+    }
+
+    /// The proxy pool audio urls fall back to last.
+    pub fn proxy_pool(&self) -> &Arc<crate::pool::ProxyPool> {
+        &self.pool
+    }
+
+    /// For tests: count into `health` instead of the process-wide counters.
+    #[doc(hidden)]
+    pub fn with_health(mut self, health: Arc<crate::health::Health>) -> Self {
+        self.health = health;
+        self
+    }
+
+    /// What this client's counters say (the process-wide ones: [`crate::health::health`]).
+    pub fn health(&self) -> crate::health::HealthSnapshot {
+        self.health.snapshot()
     }
 
     /// Change the client order (testing: to force the fallback path).
@@ -551,8 +875,127 @@ impl YouTube {
         self
     }
 
+    /// `youtube_proxy`: audio urls are resolved directly first; when YouTube refuses the direct
+    /// address (the probe's 403, a bot check, a 429) the resolve is repeated through `proxy`,
+    /// and for a while ([`HoldTimes`]) audio urls go through the proxy without trying direct.
+    /// Search, playlists and track info stay direct.
+    pub fn with_youtube_proxy(mut self, proxy: crate::outbound::Proxy) -> Result<Self, String> {
+        let http = Http::youtube_proxy(proxy)?;
+        self.proxy_route = Some(ProxyRoute {
+            it: self.it.with_http(http),
+            hold: Default::default(),
+            times: HoldTimes::default(),
+            session: RouteSession {
+                interval: self.direct.interval,
+                queue_wait: self.direct.queue_wait,
+                ..RouteSession::new()
+            },
+        });
+        Ok(self)
+    }
+
+    /// How long direct is held after a refusal (tests: short holds). Needs `youtube_proxy`.
+    pub fn with_hold_times(mut self, times: HoldTimes) -> Self {
+        if let Some(r) = &mut self.proxy_route {
+            r.times = times;
+        }
+        self
+    }
+
+    /// For tests: InnerTube requests of both routes go to `origin` ([`InnerTube::with_origin`]).
+    #[doc(hidden)]
+    pub fn with_innertube_origin(mut self, origin: &str) -> Self {
+        self.it = self.it.with_origin(origin);
+        if let Some(r) = &mut self.proxy_route {
+            r.it = r.it.clone().with_origin(origin);
+        }
+        self
+    }
+
     pub fn innertube(&self) -> &InnerTube {
         &self.it
+    }
+
+    /// The InnerTube client of the `youtube_proxy` route, if there is one.
+    pub fn proxy_innertube(&self) -> Option<&InnerTube> {
+        self.proxy_route.as_ref().map(|r| &r.it)
+    }
+
+    /// The current hold of the direct route, while it runs ([`HoldTimes`]).
+    pub fn direct_hold(&self) -> Option<Duration> {
+        let r = self.proxy_route.as_ref()?;
+        let h = r.lock();
+        h.until.filter(|u| Instant::now() < *u).and(h.last)
+    }
+
+    /// The length of the last hold, running or over (`None` once direct worked again).
+    #[doc(hidden)]
+    pub fn last_direct_hold(&self) -> Option<Duration> {
+        self.proxy_route.as_ref()?.lock().last
+    }
+
+    /// For tests: the running hold is over now (its length is kept, as when it runs out).
+    #[doc(hidden)]
+    pub fn end_direct_hold(&self) {
+        if let Some(r) = &self.proxy_route {
+            r.lock().until = None;
+        }
+    }
+
+    /// `route` for logs: only with `youtube_proxy` or on a pool proxy (otherwise the logs stay
+    /// as they were).
+    pub fn route_label(&self, route: YtRoute) -> Option<&'static str> {
+        match route {
+            YtRoute::Pool(_) => Some(route.name()),
+            _ => self.proxy_route.as_ref().map(|_| route.name()),
+        }
+    }
+
+    /// Least time between two renewals of a route's visitor id after YouTube refused it
+    /// (default [`SESSION_RENEWAL_INTERVAL`]; tests: shorter). Both routes.
+    pub fn with_session_renewal(mut self, interval: Duration) -> Self {
+        self.direct.interval = interval;
+        if let Some(r) = &mut self.proxy_route {
+            r.session.interval = interval;
+        }
+        self
+    }
+
+    /// Longest a resolve waits for its turn on a route (default [`RESOLVE_QUEUE_WAIT`]; tests:
+    /// shorter). Both routes.
+    pub fn with_resolve_queue_wait(mut self, wait: Duration) -> Self {
+        self.direct.queue_wait = wait;
+        if let Some(r) = &mut self.proxy_route {
+            r.session.queue_wait = wait;
+        }
+        self
+    }
+
+    /// For tests: the wait between two session renewals is over now (both routes).
+    #[doc(hidden)]
+    pub fn end_session_renewal_wait(&self) {
+        for s in std::iter::once(&self.direct).chain(self.proxy_route.as_ref().map(|r| &r.session))
+        {
+            *s.renewed.lock().unwrap_or_else(|p| p.into_inner()) = None;
+        }
+    }
+
+    /// The resolve side of a pool proxy's clients, made on its first use: an InnerTube client
+    /// with a visitor id of its own and the same settings as the direct route's.
+    fn pool_resolver<'a>(
+        &self,
+        c: &'a crate::pool::PoolClient,
+    ) -> Result<&'a crate::pool::Resolver, String> {
+        c.resolver(|proxy| {
+            Ok(crate::pool::Resolver {
+                it: self.it.with_http(Http::youtube_pool(proxy.clone())?),
+                session: RouteSession {
+                    interval: self.direct.interval,
+                    queue_wait: self.direct.queue_wait,
+                    ..RouteSession::new()
+                },
+            })
+        })
     }
 
     pub async fn search(&self, query: &str) -> Result<Vec<Track>, String> {
@@ -676,7 +1119,7 @@ impl YouTube {
                 if let Ok(u) = cell.await
                     && yt.prefetched.peek(&id).is_some()
                 {
-                    fetch_head(&u);
+                    fetch_head(&u, &yt.pool);
                 }
             });
         }
@@ -693,13 +1136,236 @@ impl YouTube {
     }
 
     /// Resolves the audio url now, ignoring prefetched results (e.g. refreshing an expired url);
-    /// clients are tried in `AUDIO_CLIENT_ORDER`, WebM/Opus preferred.
+    /// clients are tried in `AUDIO_CLIENT_ORDER`, WebM/Opus preferred. With `youtube_proxy`
+    /// ([`YouTube::with_youtube_proxy`]) direct comes first, the proxy when direct is refused.
     pub async fn resolve_audio_url(&self, video: &str) -> Result<AudioUrl, String> {
+        let r = self.resolve_routes(video).await;
+        match &r {
+            Ok(u) => self.health.resolved(u.route, u.client),
+            Err(_) => self.health.failed(),
+        }
+        r
+    }
+
+    /// [`YouTube::resolve_audio_url`] without the counting: direct and `youtube_proxy`, then
+    /// the proxy pool when they were refused ([`crate::pool`]).
+    async fn resolve_routes(&self, video: &str) -> Result<AudioUrl, String> {
+        let earlier = match self.resolve_earlier(video).await {
+            Ok(u) => return Ok(u),
+            Err(e) => e,
+        };
+        if !earlier.pool_may_help() || !self.pool.is_active() {
+            return Err(earlier.text);
+        }
+        // Every pool proxy resting: the pool is skipped.
+        let picks = self.pool.picks(crate::pool::PICKS_PER_RESOLVE);
+        if picks.is_empty() {
+            return Err(earlier.text);
+        }
+        let mut failed = Vec::new();
+        for id in picks {
+            let route = YtRoute::Pool(id);
+            self.pool.tried(id);
+            let f = match self.resolve_on(route, video).await {
+                Ok(u) => {
+                    self.pool.record(id, crate::pool::Outcome::Ok);
+                    return Ok(u);
+                }
+                Err(f) => f,
+            };
+            self.log_failure(route, video, &f);
+            // A busy queue or a proxy that left the list says nothing about the proxy.
+            let about_the_video = f.about_the_video();
+            if f.proxy_down {
+                self.pool.record(id, crate::pool::Outcome::Unreachable);
+            } else if f.refused {
+                self.pool.record(id, crate::pool::Outcome::Refused);
+            }
+            failed.push((id, f));
+            // YouTube answered about the video through the pool too: another proxy would not
+            // change that.
+            if about_the_video {
+                break;
+            }
+        }
+        Err(pool_failed(&earlier, &failed))
+    }
+
+    /// Direct and `youtube_proxy` as before the pool existed (same logs, holds and errors).
+    async fn resolve_earlier(&self, video: &str) -> Result<AudioUrl, Earlier> {
+        let Some(pr) = &self.proxy_route else {
+            return self.resolve_on(YtRoute::Direct, video).await.map_err(|f| {
+                if !f.busy {
+                    let errors = &f.errors;
+                    warn!(video, ?errors, "no client gave an audio url");
+                }
+                Earlier::one("direct", f)
+            });
+        };
+        if pr.direct_held() {
+            let proxy = match self.resolve_on(YtRoute::Proxy, video).await {
+                Ok(u) => return Ok(u),
+                Err(p) => p,
+            };
+            self.log_failure(YtRoute::Proxy, video, &proxy);
+            if !proxy.proxy_down {
+                return Err(Earlier::one("through youtube_proxy", proxy));
+            }
+            // A dead proxy is never worse than none: direct is tried too.
+            warn!("youtube_proxy cannot be reached: trying the direct address");
+            return match self.resolve_on(YtRoute::Direct, video).await {
+                Ok(u) => {
+                    pr.direct_worked();
+                    Ok(u)
+                }
+                Err(d) => {
+                    self.log_failure(YtRoute::Direct, video, &d);
+                    Err(Earlier {
+                        text: both_failed(&d, &proxy),
+                        failures: vec![("direct", d), ("through youtube_proxy", proxy)],
+                    })
+                }
+            };
+        }
+        let direct = match self.resolve_on(YtRoute::Direct, video).await {
+            Ok(u) => {
+                pr.direct_worked();
+                return Ok(u);
+            }
+            Err(d) => d,
+        };
+        self.log_failure(YtRoute::Direct, video, &direct);
+        if !direct.refused && !direct.busy {
+            // About the video (private, age-restricted, removed, …): the proxy would get the same.
+            return Err(Earlier::one("direct", direct));
+        }
+        // A direct queue that stayed full (a burst of refused passes ahead of this one) is no
+        // reason to fail while a second route stands by: the proxy is asked, without a hold.
+        if direct.refused && pr.direct_refused() {
+            self.health.hold();
+        }
+        match self.resolve_on(YtRoute::Proxy, video).await {
+            Ok(u) => Ok(u),
+            Err(p) => {
+                self.log_failure(YtRoute::Proxy, video, &p);
+                if p.proxy_down {
+                    warn!("youtube_proxy cannot be reached");
+                }
+                Err(Earlier {
+                    text: both_failed(&direct, &p),
+                    failures: vec![("direct", direct), ("through youtube_proxy", p)],
+                })
+            }
+        }
+    }
+
+    /// (A pass that did not get its turn was logged when it gave up waiting.)
+    fn log_failure(&self, route: YtRoute, video: &str, f: &RouteFailure) {
+        if f.busy {
+            return;
+        }
+        let errors = &f.errors;
+        warn!(
+            video,
+            route = route.name(),
+            pool_id = route.pool_id(),
+            ?errors,
+            "no client gave an audio url"
+        );
+    }
+
+    /// At most [`RESOLVES_PER_ROUTE`] passes of one route run at once. A pass that YouTube
+    /// refused renews the route's visitor id (at most once per interval). A pass that does not
+    /// get its turn within [`RESOLVE_QUEUE_WAIT`] fails as busy, without asking YouTube.
+    async fn resolve_on(&self, route: YtRoute, video: &str) -> Result<AudioUrl, RouteFailure> {
+        match (route, &self.proxy_route) {
+            (YtRoute::Pool(id), _) => {
+                // Held until the pass is over: not evicted meanwhile.
+                let Some(c) = self.pool.client(id) else {
+                    return Err(RouteFailure::local("pool proxy left the pool".into()));
+                };
+                let r = self
+                    .pool_resolver(&c)
+                    .map_err(|e| RouteFailure::local(format!("pool proxy: {e}")))?;
+                self.resolve_with(route, &r.it, &r.session, video).await
+            }
+            (YtRoute::Proxy, Some(p)) => self.resolve_with(route, &p.it, &p.session, video).await,
+            // (`Proxy` without `youtube_proxy` is never asked for.)
+            _ => {
+                self.resolve_with(YtRoute::Direct, &self.it, &self.direct, video)
+                    .await
+            }
+        }
+    }
+
+    /// [`YouTube::resolve_on`] over the client and session of `route`.
+    async fn resolve_with(
+        &self,
+        route: YtRoute,
+        it: &InnerTube,
+        session: &RouteSession,
+        video: &str,
+    ) -> Result<AudioUrl, RouteFailure> {
+        // One permit per pass: a resolve holds none while it waits for another route or a
+        // refresh, so nothing waits on itself.
+        let _permit = match session.turn().await {
+            Ok(p) => p,
+            Err(f) => {
+                if f.busy {
+                    self.health.queue_timeout();
+                    warn!(
+                        route = self.route_label(route),
+                        "an audio url resolve waited too long for its turn"
+                    );
+                }
+                return Err(f);
+            }
+        };
+        let r = self.resolve_pass(route, it, video).await;
+        if let Err(f) = &r
+            && f.refused
+            && session.renewal_due()
+        {
+            it.forget_visitor();
+            self.health.renewal();
+            info!(
+                route = self.route_label(route),
+                "YouTube refused this session: a new visitor id is taken"
+            );
+        }
+        r
+    }
+
+    /// One try of every client over one route (`it`: that route's client).
+    async fn resolve_pass(
+        &self,
+        route: YtRoute,
+        it: &InnerTube,
+        video: &str,
+    ) -> Result<AudioUrl, RouteFailure> {
+        let failures_before = it.http().proxy_failures();
+        // On a pool proxy, a failure below HTTP (connection, tunnel, TLS, timeout, a connection
+        // closed before YouTube answered) counts as the proxy not reaching YouTube: it is not an
+        // answer about the video.
+        let pool = matches!(route, YtRoute::Pool(_));
+        let mut transport = false;
+        let proxy_down =
+            |transport: bool| transport || it.http().proxy_failures() != failures_before;
         let mut errors = Vec::new();
-        if let Err(e) = self.it.ensure_visitor().await {
-            warn!("could not get a visitor id: {e}");
+        let mut refused = false;
+        if let Err(e) = it.ensure_visitor().await {
+            transport |= pool && is_transport_error(&e);
+            warn!(pool_id = route.pool_id(), "could not get a visitor id: {e}");
         }
         for client in self.order.clone() {
+            // The proxy could not be reached: the other clients would wait for it too.
+            if proxy_down(transport) {
+                errors.push(match route {
+                    YtRoute::Pool(_) => "pool proxy cannot be reached".into(),
+                    _ => "youtube_proxy cannot be reached".into(),
+                });
+                break;
+            }
             let script = if client.needs_player_script() {
                 match self.script_and_sts().await {
                     Ok(b) => Some(b),
@@ -711,24 +1377,19 @@ impl YouTube {
             } else {
                 None
             };
-            let c = match self
-                .it
-                .player(client, video, script.as_ref().map(|b| b.1))
-                .await
-            {
+            let c = match it.player(client, video, script.as_ref().map(|b| b.1)).await {
                 Ok(c) => c,
                 Err(e) => {
+                    refused |= refuses_the_address(&e);
+                    transport |= pool && is_transport_error(&e);
                     errors.push(e);
                     continue;
                 }
             };
             if c.status != "OK" {
-                errors.push(format!(
-                    "{}: {} {}",
-                    client.name(),
-                    c.status,
-                    c.reason.unwrap_or_default()
-                ));
+                let reason = c.reason.unwrap_or_default();
+                refused |= refuses_the_address(&reason);
+                errors.push(format!("{}: {} {}", client.name(), c.status, reason));
                 continue;
             }
             // A live stream has no file to download: its HLS playlist is played instead.
@@ -751,6 +1412,7 @@ impl YouTube {
                     track: Track::from_video(v),
                     loudness_db: None,
                     live: true,
+                    route,
                 });
             }
             let Some(format) = select_format(&c.formats) else {
@@ -779,7 +1441,9 @@ impl YouTube {
             // and ANDROID_VR's itag 18 url only serves about the first minute (13.11.2026: a
             // 1:43 track stopped at 0:33). Playback should not die partway; such a url is
             // eliminated here.
-            if let Err(e) = self.probe(&url, client, format).await {
+            if let Err((e, refusal)) = Self::probe(it.http(), &url, client, format).await {
+                refused |= refusal;
+                transport |= pool && is_transport_error(&e);
                 errors.push(format!("{}: {e}", client.name()));
                 continue;
             }
@@ -797,6 +1461,7 @@ impl YouTube {
                 client = client.name(),
                 itag = format.itag,
                 loudness_db,
+                route = self.route_label(route),
                 "audio url found"
             );
             return Ok(AudioUrl {
@@ -806,29 +1471,41 @@ impl YouTube {
                 track: Track::from_video(v),
                 loudness_db,
                 live: false,
+                route,
             });
         }
-        warn!(video, ?errors, "no client gave an audio url");
-        Err(format!("{NO_AUDIO_URL}{}", errors.join("; ")))
+        Err(RouteFailure {
+            errors,
+            refused,
+            proxy_down: proxy_down(transport),
+            busy: false,
+            local: false,
+        })
     }
 
-    async fn probe(&self, url: &str, client: Client, format: &Format) -> Result<(), String> {
+    /// Asks for a range near the end of the url, over `http` (the route that resolved it). The
+    /// error says whether the answer refuses the address (403 or 429).
+    async fn probe(
+        http: &Http,
+        url: &str,
+        client: Client,
+        format: &Format,
+    ) -> Result<(), (String, bool)> {
         let start = probe_start(format);
         let range = format!("bytes={start}-{}", start + PROBE_BYTES - 1);
-        let c = self
-            .it
-            .http()
+        let c = http
             .get(
                 url,
                 &[("range", &range), ("user-agent", client.user_agent())],
             )
-            .await?;
+            .await
+            .map_err(|e| (e, false))?;
         if c.status.as_u16() == 206 {
             Ok(())
         } else {
-            Err(format!(
-                "url does not stream (HTTP {} near the end)",
-                c.status
+            Err((
+                format!("url does not stream (HTTP {} near the end)", c.status),
+                matches!(c.status.as_u16(), 403 | 429),
             ))
         }
     }
@@ -858,12 +1535,15 @@ impl YouTube {
 }
 
 /// Starts fetching the first seconds of `u`'s audio in the background
-/// ([`crate::download::Downloader::fetch_head`]); once per url.
-fn fetch_head(u: &AudioUrl) {
+/// ([`crate::download::Downloader::fetch_head`]); once per url. Over the route that resolved it
+/// (a pool proxy of `pool`).
+fn fetch_head(u: &AudioUrl, pool: &Arc<crate::pool::ProxyPool>) {
     if !u.live
         && let Ok(d) = crate::download::shared()
     {
-        d.with_user_agent(u.client.user_agent())
+        d.with_proxy_pool(pool.clone())
+            .with_user_agent(u.client.user_agent())
+            .on_route(crate::outbound::RouteCell::new(u.route))
             .fetch_head(&u.url, u.format.content_length);
     }
 }
