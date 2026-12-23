@@ -134,7 +134,7 @@ jobs:
           name="rezaletlink-${{ matrix.plugins && 'plugins-' || '' }}${GITHUB_REF_NAME}-${{ matrix.target }}"
           mkdir "$name"
           cp "target/dist/${{ matrix.exe }}" "$name/"
-          cp LICENSE NOTICE THIRD_PARTY_LICENSES README.md rezaletlink.example.toml rezaletlink.toml index.js "$name/"
+          cp LICENSE NOTICE THIRD_PARTY_LICENSES README.md rezaletlink.example.toml index.js "$name/"
           if [ "${{ matrix.plugins }}" = "true" ]; then
             rustup target add wasm32-wasip2
             mkdir "$name/plugins"
