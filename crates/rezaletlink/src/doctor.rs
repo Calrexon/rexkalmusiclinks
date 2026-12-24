@@ -301,7 +301,31 @@ pub async fn doctor(path: &Path) -> bool {
     }
 
     let transport = || Arc::new(http.clone());
-    if let Some(url) = &a.spotify_token_url {
+    if a.spotify_web {
+        // No account: anonymous web player, with spotify_token_url as fallback (gettoken).
+        let s = match (&a.spotify, &a.spotify_token_url) {
+            (Some((id, secret)), url) => {
+                let mut s = rl_sources::Spotify::new(transport(), id, secret, &a.spotify_market);
+                if let Some(url) = url {
+                    s = s.with_token_fallback(url);
+                }
+                s
+            }
+            (None, url) => {
+                let mut s = rl_sources::Spotify::new_web(transport(), &a.spotify_market);
+                if let Some(url) = url {
+                    s = s.with_token_fallback(url);
+                }
+                s
+            }
+        };
+        match tokio::time::timeout(WAIT, s.search("Never Gonna Give You Up")).await {
+            Ok(Ok(v)) if !v.is_empty() => r.ok("spotify", "anonymous web/gettoken search works"),
+            Ok(Ok(_)) => r.warn("spotify", "spotify search found nothing"),
+            Ok(Err(e)) => r.fail("spotify", format!("{e} (spotify_web / spotify_token_url)")),
+            Err(_) => r.fail("spotify", "no answer in 20 s"),
+        }
+    } else if let Some(url) = &a.spotify_token_url {
         let s = rl_sources::Spotify::new_with_token_url(transport(), url, &a.spotify_market);
         match tokio::time::timeout(WAIT, s.search("Never Gonna Give You Up")).await {
             Ok(Ok(v)) if !v.is_empty() => r.ok("spotify", "token endpoint works, search works"),
@@ -324,15 +348,6 @@ pub async fn doctor(path: &Path) -> bool {
                 "spotify",
                 format!("{e} (check spotify_client_id / spotify_client_secret)"),
             ),
-            Err(_) => r.fail("spotify", "no answer in 20 s"),
-        }
-    } else if a.spotify_web {
-        // No credentials: the anonymous web player's search (the same path the server uses).
-        let s = rl_sources::Spotify::new_web(transport(), &a.spotify_market);
-        match tokio::time::timeout(WAIT, s.search("Never Gonna Give You Up")).await {
-            Ok(Ok(v)) if !v.is_empty() => r.ok("spotify", "anonymous web search works"),
-            Ok(Ok(_)) => r.warn("spotify", "anonymous web search found nothing"),
-            Ok(Err(e)) => r.fail("spotify", format!("{e} (spotify_web)")),
             Err(_) => r.fail("spotify", "no answer in 20 s"),
         }
     }

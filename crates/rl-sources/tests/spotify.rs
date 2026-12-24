@@ -113,6 +113,41 @@ async fn web_search_without_credentials() {
 }
 
 #[tokio::test]
+async fn web_search_falls_back_to_token_endpoint() {
+    let t = Arc::new(FakeTransport::new());
+    let expires = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64
+        + 3_600_000;
+    // No rule for open.spotify.com: the anonymous web token fails with HTTP 404.
+    t.add(
+        "http://get.example/spotify/gettoken",
+        200,
+        &format!(
+            r#"{{"accessToken":"FALLBACK-TOKEN","accessTokenExpirationTimestampMs":{expires}}}"#
+        ),
+    );
+    t.add(
+        "https://api-partner.spotify.com/pathfinder/v2/query",
+        200,
+        r#"{"data":{"searchV2":{"tracksV2":{"items":[]}}}}"#,
+    );
+    let s = Spotify::new_web(t.clone(), "US")
+        .with_token_fallback("http://get.example/spotify/gettoken");
+    let v = s.search("never gonna give you up").await.unwrap();
+    assert!(v.is_empty());
+    let h = t.history();
+    assert!(
+        h.iter()
+            .any(|r| r.starts_with("GET http://get.example/spotify/gettoken"))
+    );
+    assert!(h.iter().any(|r| r.starts_with(
+        "POST https://api-partner.spotify.com/pathfinder/v2/query | Bearer FALLBACK-TOKEN"
+    )));
+}
+
+#[tokio::test]
 async fn search() {
     let (t, s) = setup();
     t.add(&format!("{API}/search?"), 200, SEARCH);

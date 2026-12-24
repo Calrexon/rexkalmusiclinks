@@ -129,6 +129,8 @@ pub const EMBED: &str = "https://open.spotify.com/embed";
 pub struct Spotify {
     transport: Arc<dyn Transport>,
     credentials: Credentials,
+    /// Optional token service used when the main token source fails (LavaSrc's `customTokenEndpoint`).
+    fallback_token_url: Option<String>,
     market: String,
     token: tokio::sync::Mutex<Option<Token>>,
     /// Lifetime of successful results; `None`: cache off.
@@ -188,6 +190,7 @@ impl Spotify {
         Spotify {
             transport,
             credentials,
+            fallback_token_url: None,
             market: if market.len() == 2 {
                 market
             } else {
@@ -201,6 +204,16 @@ impl Spotify {
     /// Keeps successful results for `ttl` (errors are not kept).
     pub fn with_cache(mut self, ttl: Duration) -> Self {
         self.cache.set_ttl(ttl);
+        self
+    }
+
+    /// Uses `token_url` as a fallback when the main token source fails (like WhimsLink's
+    /// external token service / LavaSrc's `customTokenEndpoint`).
+    pub fn with_token_fallback(mut self, token_url: &str) -> Self {
+        let url = token_url.trim();
+        if !url.is_empty() {
+            self.fallback_token_url = Some(url.to_owned());
+        }
         self
     }
 
@@ -218,6 +231,39 @@ impl Spotify {
         {
             return Ok(t.value.clone());
         }
+        let (value, duration) = match self.primary_token().await {
+            Ok(v) => v,
+            Err(primary) => match self.fallback_token_url.as_deref() {
+                None => {
+                    *t = None;
+                    return Err(primary);
+                }
+                Some(url) => match self.endpoint_token(url).await {
+                    Ok(v) => {
+                        debug!("Spotify token received from fallback token service");
+                        v
+                    }
+                    Err(fallback) => {
+                        *t = None;
+                        return Err(Other(format!(
+                            "{primary}; fallback token service failed: {fallback}"
+                        )));
+                    }
+                },
+            },
+        };
+        // 60 s margin; for very short-lived ones still use at least 10 s.
+        let ttl = Duration::from_secs(duration.saturating_sub(60).max(10));
+        *t = Some(Token {
+            value: value.clone(),
+            expires: Instant::now() + ttl,
+        });
+        debug!(ttl_secs = ttl.as_secs(), "Spotify token received");
+        Ok(value)
+    }
+
+    /// Token from client credentials, `spotify_token_url`, or the anonymous web player.
+    async fn primary_token(&self) -> Result<(String, u64), SpotifyError> {
         // Anonymous web-player token: TOTP from Spotify's server time, no account needed.
         let web_url = match &self.credentials {
             Credentials::Web => {
@@ -267,7 +313,6 @@ impl Spotify {
             .map_err(|e| Other(format!("Spotify token request failed: {e}")))?;
         if c.status != 200 {
             // The body is not written (the client id may be echoed); the status code is enough.
-            *t = None;
             return Err(match &self.credentials {
                 Credentials::Client(_) => Other(format!(
                     "could not get Spotify token (HTTP {}); are spotify_client_id / \
@@ -286,15 +331,29 @@ impl Spotify {
         }
         let v: Value = serde_json::from_slice(&c.body)
             .map_err(|_| Other("Spotify token response is not JSON".into()))?;
-        let (value, duration) = parse::parse_token(&v).map_err(Other)?;
-        // 60 s margin; for very short-lived ones still use at least 10 s.
-        let ttl = Duration::from_secs(duration.saturating_sub(60).max(10));
-        *t = Some(Token {
-            value: value.clone(),
-            expires: Instant::now() + ttl,
-        });
-        debug!(ttl_secs = ttl.as_secs(), "Spotify token received");
-        Ok(value)
+        parse::parse_token(&v).map_err(Other)
+    }
+
+    /// Token from an external service (`spotify_token_url` / WhimsLink gettoken).
+    async fn endpoint_token(&self, url: &str) -> Result<(String, u64), SpotifyError> {
+        let headers = [
+            ("accept", "application/json"),
+            ("user-agent", "RezaletLink"),
+        ];
+        let request = self.transport.request(false, url, &headers, None);
+        let c = tokio::time::timeout(REQUEST_TIMEOUT, request)
+            .await
+            .map_err(|_| Other("Spotify token request timed out".into()))?
+            .map_err(|e| Other(format!("Spotify token request failed: {e}")))?;
+        if c.status != 200 {
+            return Err(Other(format!(
+                "could not get a Spotify token from spotify_token_url (HTTP {})",
+                c.status
+            )));
+        }
+        let v: Value = serde_json::from_slice(&c.body)
+            .map_err(|_| Other("Spotify token response is not JSON".into()))?;
+        parse::parse_token(&v).map_err(Other)
     }
 
     /// Spotify's server time in milliseconds; local clock if the endpoint is unreachable.

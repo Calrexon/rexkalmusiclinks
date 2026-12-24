@@ -12,9 +12,11 @@ password = "youshallnotpass"
 # Spotify (optional): spotify_web = true enables links and `spsearch:` with no account and
 # no Premium (public embed pages + the anonymous web player). Client id/secret need a Premium
 # app owner since 2026; a token url or spotify_web beats them.
+# With spotify_web, spotify_token_url is used as a fallback when the anonymous web token fails
+# (like WhimsLink's gettoken: JSON with accessToken + accessTokenExpirationTimestampMs).
 spotify_client_id = ""
 spotify_client_secret = ""
-spotify_token_url = "https://your-token-service/api/token"
+# spotify_token_url = "http://get.1lucas1apk.fun/spotify/gettoken"
 spotify_web = true
 spotify_market = "US"
 

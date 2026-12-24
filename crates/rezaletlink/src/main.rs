@@ -305,21 +305,38 @@ async fn main() -> anyhow::Result<()> {
         .with_deezer(deezer.clone());
     let matcher = shared.matcher.clone();
     // Cache: the bot loads the same URL in autocomplete and right after in /play.
-    let spotify = match (&a.spotify, &a.spotify_token_url) {
-        (_, Some(url)) => Some(Arc::new(
-            rl_sources::Spotify::new_with_token_url(Arc::new(http.clone()), url, &a.spotify_market)
-                .with_cache(std::time::Duration::from_secs(300)),
-        )),
-        (Some((id, secret)), None) => Some(Arc::new(
-            rl_sources::Spotify::new(Arc::new(http.clone()), id, secret, &a.spotify_market)
-                .with_cache(std::time::Duration::from_secs(300)),
-        )),
-        // No account at all: embed pages for links, anonymous web token for `spsearch:`.
-        (None, None) if a.spotify_web => Some(Arc::new(
-            rl_sources::Spotify::new_web(Arc::new(http.clone()), &a.spotify_market)
-                .with_cache(std::time::Duration::from_secs(300)),
-        )),
-        (None, None) => None,
+    // With spotify_web, the anonymous web player is the main token source and
+    // spotify_token_url is a fallback (like WhimsLink's gettoken service).
+    let spotify = {
+        let t = Arc::new(http.clone());
+        let market = &a.spotify_market;
+        let built = if a.spotify_web {
+            match (&a.spotify, &a.spotify_token_url) {
+                (Some((id, secret)), url) => {
+                    let mut s = rl_sources::Spotify::new(t, id, secret, market);
+                    if let Some(url) = url {
+                        s = s.with_token_fallback(url);
+                    }
+                    Some(s)
+                }
+                // No account at all: embed pages for links, anonymous web token for
+                // `spsearch:`, external token service as the last fallback.
+                (None, url) => {
+                    let mut s = rl_sources::Spotify::new_web(t, market);
+                    if let Some(url) = url {
+                        s = s.with_token_fallback(url);
+                    }
+                    Some(s)
+                }
+            }
+        } else {
+            match (&a.spotify, &a.spotify_token_url) {
+                (_, Some(url)) => Some(rl_sources::Spotify::new_with_token_url(t, url, market)),
+                (Some((id, secret)), None) => Some(rl_sources::Spotify::new(t, id, secret, market)),
+                (None, None) => None,
+            }
+        };
+        built.map(|s| Arc::new(s.with_cache(std::time::Duration::from_secs(300))))
     };
     let factory: Arc<dyn rl_api::PlayerFactory> = Arc::new(rl_api::RealFactory::new(shared));
     // Same matcher as the players: a match prefetched at load time is what play finds.
