@@ -33,6 +33,10 @@ pub enum Client {
     Music,
     /// Apple Vision Pro app: yt-dlp's default (needs no JS player and no poToken).
     VisionOs,
+    /// OAuth-authenticated ANDROID_VR (same wire identity, needs bearer token).
+    AndroidVrOauth,
+    /// OAuth-authenticated TV (same wire identity, needs bearer token).
+    TvOauth,
 }
 
 impl Client {
@@ -52,11 +56,11 @@ impl Client {
     pub fn name(self) -> &'static str {
         match self {
             Client::Android => "ANDROID",
-            Client::AndroidVr => "ANDROID_VR",
+            Client::AndroidVr | Client::AndroidVrOauth => "ANDROID_VR",
             Client::Ios => "IOS",
             Client::Web => "WEB",
             Client::MWeb => "MWEB",
-            Client::Tv => "TVHTML5",
+            Client::Tv | Client::TvOauth => "TVHTML5",
             Client::TvSimply => "TVHTML5_SIMPLY",
             Client::WebEmbedded => "WEB_EMBEDDED_PLAYER",
             Client::Music => "WEB_REMIX",
@@ -70,6 +74,14 @@ impl Client {
             .find(|c| c.name().eq_ignore_ascii_case(name))
     }
 
+    pub fn oauth_kind(self) -> Option<crate::auth::OAuthKind> {
+        match self {
+            Client::AndroidVrOauth => Some(crate::auth::OAuthKind::AndroidVr),
+            Client::TvOauth => Some(crate::auth::OAuthKind::Tv),
+            _ => None,
+        }
+    }
+
     /// `X-YouTube-Client-Name` number.
     fn number(self) -> u32 {
         match self {
@@ -77,8 +89,8 @@ impl Client {
             Client::MWeb => 2,
             Client::Android => 3,
             Client::Ios => 5,
-            Client::Tv => 7,
-            Client::AndroidVr => 28,
+            Client::Tv | Client::TvOauth => 7,
+            Client::AndroidVr | Client::AndroidVrOauth => 28,
             Client::WebEmbedded => 56,
             Client::Music => 67,
             Client::TvSimply => 75,
@@ -89,11 +101,11 @@ impl Client {
     pub fn version(self) -> &'static str {
         match self {
             Client::Android => "21.26.364",
-            Client::AndroidVr => "1.65.10",
+            Client::AndroidVr | Client::AndroidVrOauth => "1.65.10",
             Client::Ios => "21.26.4",
             Client::Web => "2.20260708.01.00",
             Client::MWeb => "2.20260708.05.00",
-            Client::Tv => "7.20260707.07.00",
+            Client::Tv | Client::TvOauth => "7.20260707.07.00",
             Client::TvSimply => "1.0",
             Client::WebEmbedded => "1.20260707.01.00",
             Client::Music => "1.20260707.12.00",
@@ -105,13 +117,13 @@ impl Client {
     pub fn user_agent(self) -> &'static str {
         match self {
             Client::Android => "com.google.android.youtube/21.26.364 (Linux; U; Android 11) gzip",
-            Client::AndroidVr => {
+            Client::AndroidVr | Client::AndroidVrOauth => {
                 "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
             }
             Client::Ios => {
                 "com.google.ios.youtube/21.26.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)"
             }
-            Client::Tv => {
+            Client::Tv | Client::TvOauth => {
                 "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/25.lts.30.1034943-gold (unlike Gecko), Unknown_TV_Unknown_0/Unknown (Unknown, Unknown)"
             }
             Client::TvSimply => {
@@ -135,6 +147,7 @@ impl Client {
             Client::Web
                 | Client::MWeb
                 | Client::Tv
+                | Client::TvOauth
                 | Client::TvSimply
                 | Client::WebEmbedded
                 | Client::Music
@@ -153,7 +166,7 @@ impl Client {
             Client::Android => {
                 json!({ "androidSdkVersion": 30, "osName": "Android", "osVersion": "11", "platform": "MOBILE" })
             }
-            Client::AndroidVr => {
+            Client::AndroidVr | Client::AndroidVrOauth => {
                 json!({ "androidSdkVersion": 32, "osName": "Android", "osVersion": "12L",
                 "deviceMake": "Oculus", "deviceModel": "Quest 3", "platform": "MOBILE" })
             }
@@ -167,7 +180,7 @@ impl Client {
             }
             Client::Web | Client::Music => json!({ "platform": "DESKTOP" }),
             Client::MWeb => json!({ "platform": "MOBILE" }),
-            Client::Tv | Client::TvSimply => json!({ "platform": "TV" }),
+            Client::Tv | Client::TvOauth | Client::TvSimply => json!({ "platform": "TV" }),
             Client::WebEmbedded => json!({ "platform": "DESKTOP", "clientScreen": "EMBED" }),
         };
         if let (Some(c), Some(extra)) = (c.as_object_mut(), extra.as_object()) {
@@ -377,16 +390,23 @@ pub struct InnerTube {
     send_visitor: std::sync::Arc<std::sync::atomic::AtomicBool>,
     /// Tests: requests go to this origin (`http://127.0.0.1:port`) instead of YouTube's.
     origin: Option<std::sync::Arc<str>>,
+    /// OAuth tokens and cookies for signed-in YouTube requests.
+    auth: std::sync::Arc<crate::auth::YtAuth>,
 }
 
 impl InnerTube {
     pub fn new(http: Http) -> Self {
+        Self::with_auth(http, std::sync::Arc::new(crate::auth::YtAuth::default()))
+    }
+
+    pub fn with_auth(http: Http, auth: std::sync::Arc<crate::auth::YtAuth>) -> Self {
         InnerTube {
             http,
             visitor: Default::default(),
             visitor_flight: Default::default(),
             send_visitor: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)),
             origin: None,
+            auth,
         }
     }
 
@@ -399,7 +419,12 @@ impl InnerTube {
             visitor_flight: Default::default(),
             send_visitor: self.send_visitor.clone(),
             origin: self.origin.clone(),
+            auth: self.auth.clone(),
         }
+    }
+
+    pub fn auth(&self) -> &std::sync::Arc<crate::auth::YtAuth> {
+        &self.auth
     }
 
     /// For tests: send the requests to `origin` (`http://127.0.0.1:port`, a local fake server)
@@ -499,8 +524,19 @@ impl InnerTube {
             body["context"]["client"]["visitorData"] = json!(z);
             h.push(("x-goog-visitor-id", z));
         }
+        if let Some(kind) = client.oauth_kind() {
+            let token =
+                self.auth.bearer(&self.http, kind).await.ok_or_else(|| {
+                    format!("{}: no YouTube OAuth token configured", kind.label())
+                })?;
+            h.push(("authorization", format!("Bearer {token}")));
+        }
+        if let Some(cookie) = self.auth.cookie_header() {
+            h.push(("cookie", cookie.to_string()));
+        }
         let h: Vec<(&str, &str)> = h.iter().map(|(a, d)| (*a, d.as_str())).collect();
         let is_player = url == PLAYER;
+        let oauth = client.oauth_kind();
         let url = self.at(url);
         let c = if is_player {
             self.http.post_player(&url, &h, &body).await?
@@ -508,6 +544,11 @@ impl InnerTube {
             self.http.post_json(&url, &h, &body).await?
         };
         if !c.status.is_success() {
+            if matches!(c.status.as_u16(), 401 | 403)
+                && let Some(kind) = oauth
+            {
+                self.auth.invalidate(kind).await;
+            }
             return Err(format!(
                 "{} HTTP {}: {}",
                 client.name(),

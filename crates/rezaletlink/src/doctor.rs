@@ -143,6 +143,25 @@ fn config(path: &Path, r: &mut Report) -> Option<Settings> {
             format!("source requests from {block} ({})", strategy.name()),
         );
     }
+    let mut yt_auth = Vec::new();
+    if !a.youtube_tv_refresh_tokens.is_empty() {
+        yt_auth.push(format!(
+            "TV OAuth ({} token(s))",
+            a.youtube_tv_refresh_tokens.len()
+        ));
+    }
+    if !a.youtube_android_vr_refresh_tokens.is_empty() {
+        yt_auth.push(format!(
+            "AndroidVR OAuth ({} token(s))",
+            a.youtube_android_vr_refresh_tokens.len()
+        ));
+    }
+    if a.youtube_cookies.is_some() || a.youtube_cookie_file.is_some() {
+        yt_auth.push("cookies".into());
+    }
+    if !yt_auth.is_empty() {
+        r.ok("youtube", format!("sign-in: {}", yt_auth.join(", ")));
+    }
     if a.hosted.is_none() && a.password.len() < 8 {
         r.warn(
             "password",

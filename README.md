@@ -35,6 +35,22 @@ Optional environment variables: `REZALETLINK_REPO` (default `Calrexon/rexkalmusi
 `REZALETLINK_UPDATE_MINUTES`, `GITHUB_TOKEN` (private repos), `PORT`/`HOST` (used when
 generating `rezaletlink.toml`).
 
+## YouTube sign-in (optional)
+
+Age-restricted videos and YouTube's "confirm you're not a bot" check need a signed-in account.
+RezaletLink still tries the anonymous clients first and uses the sign-in only as a fallback.
+
+```bash
+# Device-code login with a burner Google account; saves the refresh token in the config:
+rezaletlink get-oauth-token tv --write-config --config rezaletlink.toml
+rezaletlink get-oauth-token android-vr --write-config --config rezaletlink.toml
+```
+
+Other options: `youtube_tv_refresh_tokens` / `youtube_android_vr_refresh_tokens` (comma-separated
+refresh tokens), `youtube_cookies` (raw Cookie header) or `youtube_cookie_file` (Netscape
+`cookies.txt`, only youtube.com/google.com cookies are sent). Refresh tokens and cookies count as
+secrets: keep the config private. They are never logged and never shown in errors.
+
 ## Admin dashboard (optional)
 
 RezaletLink has a built-in web dashboard. Its design is adapted from **WhimsLink**; the data

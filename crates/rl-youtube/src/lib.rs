@@ -4,6 +4,7 @@
 //! M5: ranged download (`download`); M6: InnerTube, yt-cipher; M8: our own signature solver
 //! (`signature`, with the `rl-signature` crate).
 
+pub mod auth;
 pub mod cipher;
 pub mod direct;
 pub mod download;

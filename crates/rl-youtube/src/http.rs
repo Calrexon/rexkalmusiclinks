@@ -338,6 +338,17 @@ impl Http {
             .await
     }
 
+    /// POST `application/x-www-form-urlencoded` (OAuth token endpoints).
+    pub async fn post_form(&self, url: &str, body: &str) -> Result<Response, String> {
+        self.request(
+            Method::POST,
+            url,
+            &[("content-type", "application/x-www-form-urlencoded")],
+            Some(body.as_bytes().to_vec()),
+        )
+        .await
+    }
+
     /// `post_json` for YouTube's player endpoint: with a route planner, a bot check marks the
     /// address failing and the request is sent again from another one, as after a 429.
     pub async fn post_player(

@@ -60,3 +60,11 @@ http = true            # other http(s) links: audio files (MP3, AAC, Ogg, FLAC, 
 # ip_strategy = "rotate_on_ban"   # rotate_on_ban | load_balance | nano_switch | rotating_nano_switch
 # ip_excluded = "2001:db8:1234::1"   # addresses of the block never used (comma-separated)
 # ip_retry_limit = 3                 # resends of a request that got 429 (0: none)
+
+# YouTube sign-in (optional): used after the anonymous clients, for age-restricted videos and
+# "confirm you're not a bot". Tokens and cookies are never logged, and they stay local.
+# Get a refresh token with a burner Google account: rezaletlink get-oauth-token tv --write-config
+# youtube_tv_refresh_tokens = "1//..."              # comma-separated; can hold several accounts
+# youtube_android_vr_refresh_tokens = "1//..."     # comma-separated
+# youtube_cookies = "SID=...; HSID=..."            # raw Cookie header for youtube.com
+# youtube_cookie_file = "cookies.txt"             # Netscape cookies.txt (youtube/google cookies only)

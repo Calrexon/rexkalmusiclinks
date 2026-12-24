@@ -768,7 +768,7 @@ pub fn explain(error: &str) -> Option<Explained> {
         (
             "This video is age-restricted on YouTube, so it cannot be played here.",
             Some(
-                "YouTube plays age-restricted videos only for signed-in accounts, and RezaletLink does not sign in.",
+                "YouTube plays age-restricted videos only for signed-in accounts. Set `youtube_tv_refresh_tokens` or `youtube_android_vr_refresh_tokens` (run `rezaletlink get-oauth-token tv`), or `youtube_cookies` / `youtube_cookie_file`.",
             ),
         )
     } else if has(&["members-only", "members only", "join this channel"]) {
@@ -793,7 +793,7 @@ pub fn explain(error: &str) -> Option<Explained> {
         (
             "YouTube is blocking the music server right now, so other songs may fail too. The server's owner needs to fix this.",
             Some(
-                "YouTube flagged this server's IP address and asks it to sign in (\"confirm you're not a bot\"). It may lift after a few hours; to fix it for good, set `proxy` or `ip_block`, or `youtube_proxy` as a fallback for YouTube audio only (see \"Outgoing connections\" in the docs).",
+                "YouTube flagged this server's IP address and asks it to sign in (\"confirm you're not a bot\"). It may lift after a few hours; to fix it for good, set `youtube_tv_refresh_tokens` or `youtube_android_vr_refresh_tokens` (run `rezaletlink get-oauth-token tv`), `youtube_cookies`, `proxy`, or `ip_block` (see \"Outgoing connections\" in the docs).",
             ),
         )
     } else if has(&["connection:", "timeout"]) {
@@ -831,8 +831,13 @@ impl YouTube {
 
     /// Choosing the signature solver (local or yt-cipher).
     pub fn with_signer(http: Http, signer: Option<Signer>) -> Self {
+        Self::with_auth(http, signer, Arc::new(crate::auth::YtAuth::default()))
+    }
+
+    /// With auth (OAuth/cookies) for LOGIN_REQUIRED/bot-check cases.
+    pub fn with_auth(http: Http, signer: Option<Signer>, auth: Arc<crate::auth::YtAuth>) -> Self {
         YouTube {
-            it: InnerTube::new(http),
+            it: InnerTube::with_auth(http, auth),
             signer,
             script: Arc::new(Mutex::new(None)),
             order: AUDIO_CLIENT_ORDER.to_vec(),
@@ -914,6 +919,23 @@ impl YouTube {
 
     pub fn innertube(&self) -> &InnerTube {
         &self.it
+    }
+
+    pub fn auth(&self) -> &Arc<crate::auth::YtAuth> {
+        self.it.auth()
+    }
+
+    fn effective_order(&self) -> Vec<Client> {
+        let mut v = self.order.clone();
+        let auth = self.it.auth();
+        if auth.has_token(crate::auth::OAuthKind::AndroidVr) && !v.contains(&Client::AndroidVrOauth)
+        {
+            v.push(Client::AndroidVrOauth);
+        }
+        if auth.has_token(crate::auth::OAuthKind::Tv) && !v.contains(&Client::TvOauth) {
+            v.push(Client::TvOauth);
+        }
+        v
     }
 
     /// The InnerTube client of the `youtube_proxy` route, if there is one.
@@ -1357,7 +1379,7 @@ impl YouTube {
             transport |= pool && is_transport_error(&e);
             warn!(pool_id = route.pool_id(), "could not get a visitor id: {e}");
         }
-        for client in self.order.clone() {
+        for client in self.effective_order() {
             // The proxy could not be reached: the other clients would wait for it too.
             if proxy_down(transport) {
                 errors.push(match route {
@@ -1516,7 +1538,7 @@ impl YouTube {
     /// bot") for a while (seen 07.11.2026 while VISIONOS kept working).
     pub async fn video(&self, video: &str) -> Result<Track, String> {
         let mut errors = Vec::new();
-        for client in self.order.iter().copied() {
+        for client in self.effective_order() {
             match self.it.player(client, video, None).await {
                 Ok(c) => match (&c.video, c.status.as_str()) {
                     (Some(v), "OK") => return Ok(Track::from_video(v)),
@@ -1574,7 +1596,9 @@ mod tests {
             "VISIONOS: LOGIN_REQUIRED Sign in to confirm you\u{2019}re not a bot; TVHTML5_SIMPLY: UNPLAYABLE Sign in to confirm you\u{2019}re not a bot",
         );
         assert!(bot.message.contains("blocking the music server"));
-        assert!(bot.cause.contains("`proxy` or `ip_block`"));
+        assert!(bot.cause.contains("`proxy`"));
+        assert!(bot.cause.contains("get-oauth-token tv"));
+        assert!(bot.cause.contains("`youtube_cookies`"));
         assert!(
             m("VISIONOS: LOGIN_REQUIRED Private video")
                 .message

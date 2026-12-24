@@ -141,6 +141,14 @@ pub(crate) struct Settings {
     pub(crate) ip_excluded: Vec<std::net::IpAddr>,
     /// `ip_retry_limit`: resends of a request that got 429.
     pub(crate) ip_retry_limit: u32,
+    /// YouTube OAuth refresh tokens (TV client), comma-separated or single.
+    pub(crate) youtube_tv_refresh_tokens: Vec<String>,
+    /// YouTube OAuth refresh tokens (Android VR client), comma-separated or single.
+    pub(crate) youtube_android_vr_refresh_tokens: Vec<String>,
+    /// Raw Cookie header for YouTube requests.
+    pub(crate) youtube_cookies: Option<String>,
+    /// Netscape cookies.txt path for YouTube/Google cookies.
+    pub(crate) youtube_cookie_file: Option<PathBuf>,
     /// Players survive a restart through this file (voice info, tracks, positions).
     pub(crate) state_file: Option<PathBuf>,
     /// Hosted mode: keys from the hosted service instead of `password`.
@@ -148,7 +156,7 @@ pub(crate) struct Settings {
 }
 
 /// Every config key read (an unknown one is most likely a typo: `check` and the startup log say so).
-const KEYS: [&str; 39] = [
+const KEYS: [&str; 43] = [
     "listen",
     "password",
     "dashboard_password",
@@ -183,6 +191,10 @@ const KEYS: [&str; 39] = [
     "ip_excluded",
     "ip_retry_limit",
     "ip_strategy",
+    "youtube_tv_refresh_tokens",
+    "youtube_android_vr_refresh_tokens",
+    "youtube_cookies",
+    "youtube_cookie_file",
     "state_file",
     "hosted_keys_url",
     "hosted_token_file",
@@ -255,6 +267,17 @@ fn flag(h: &HashMap<String, String>, key: &str, default: bool) -> anyhow::Result
         Some("false") => Ok(false),
         Some(other) => bail!("{key} must be true or false, not {other:?}"),
     }
+}
+
+fn csv_list(h: &HashMap<String, String>, key: &str) -> Vec<String> {
+    h.get(key)
+        .map(|s| {
+            s.split(',')
+                .map(|x| x.trim().to_owned())
+                .filter(|x| !x.is_empty())
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// `key = value` lines; if the value is quoted, the quotes are removed.
@@ -419,6 +442,17 @@ pub(crate) fn read_settings(path: &Path) -> anyhow::Result<Settings> {
         ip_block,
         ip_excluded,
         ip_retry_limit,
+        youtube_tv_refresh_tokens: csv_list(&h, "youtube_tv_refresh_tokens"),
+        youtube_android_vr_refresh_tokens: csv_list(&h, "youtube_android_vr_refresh_tokens"),
+        youtube_cookies: h
+            .get("youtube_cookies")
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty()),
+        youtube_cookie_file: h
+            .get("youtube_cookie_file")
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .map(PathBuf::from),
         state_file: h
             .get("state_file")
             .map(|s| s.trim())

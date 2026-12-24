@@ -68,7 +68,19 @@ pub(crate) fn build_youtube(
         }),
     };
     let solver_name = signer.as_ref().map(|s| s.name()).unwrap_or("none");
-    let youtube = rl_youtube::youtube::YouTube::with_signer(youtube_http, signer);
+    let auth = Arc::new(rl_youtube::auth::YtAuth::from_config(
+        &rl_youtube::auth::YtAuthConfig {
+            tv_refresh_tokens: a.youtube_tv_refresh_tokens.clone(),
+            android_vr_refresh_tokens: a.youtube_android_vr_refresh_tokens.clone(),
+            cookies: a.youtube_cookies.clone().unwrap_or_default(),
+            cookie_file: a
+                .youtube_cookie_file
+                .as_ref()
+                .map(|p| p.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+        },
+    ));
+    let youtube = rl_youtube::youtube::YouTube::with_auth(youtube_http, signer, auth);
     // `youtube_proxy` ([`install_outbound`]): the fallback route of YouTube audio.
     let youtube = match rl_youtube::outbound::youtube_proxy() {
         Some(p) => match youtube.clone().with_youtube_proxy(p.clone()) {
@@ -133,6 +145,7 @@ impl<S: Subscriber> Layer<S> for DashboardLogLayer {
 const USAGE: &str = "Usage: rezaletlink [config file]          start (default: rezaletlink.toml)
        rezaletlink check [config file]    validate the config file
        rezaletlink doctor [config file]   check the config, port, sources, network and version
+       rezaletlink get-oauth-token <tv|android-vr> [--write-config] [--config path]
        rezaletlink --version
 Docs: https://rezaletlink.com/docs/";
 
@@ -158,6 +171,10 @@ async fn main() -> anyhow::Result<()> {
                 doctor::doctor(&path).await
             };
             std::process::exit(if ok { 0 } else { 1 });
+        }
+        Some("get-oauth-token") => {
+            get_oauth_token().await?;
+            return Ok(());
         }
         Some(a) if a.starts_with('-') => bail!(
             "unknown option {a}
@@ -204,6 +221,10 @@ async fn main() -> anyhow::Result<()> {
 
     let http = rl_youtube::http::Http::new().map_err(anyhow::Error::msg)?;
     let (youtube, solver_name) = build_youtube(&a, &http);
+    let youtube_auth = youtube.auth().describe();
+    if youtube.auth().is_configured() {
+        info!(youtube_auth = %youtube_auth, "YouTube sign-in configured");
+    }
     let soundcloud = a.soundcloud.then(|| {
         // Cache: the bot loads the same URL in autocomplete and right after in /play.
         let s = Arc::new(
@@ -310,6 +331,7 @@ async fn main() -> anyhow::Result<()> {
         listen = %a.listen,
         config = %path.display(),
         signature_solver = solver_name,
+        youtube_auth = %youtube_auth,
         spotify = spotify.is_some(),
         soundcloud = soundcloud.is_some(),
         bandcamp = bandcamp.is_some(),
@@ -389,6 +411,110 @@ async fn main() -> anyhow::Result<()> {
         s.save();
     }
     result
+}
+
+/// Device-code OAuth login for a YouTube client; optionally saves the refresh token in the config.
+async fn get_oauth_token() -> anyhow::Result<()> {
+    let args: Vec<String> = std::env::args().skip(2).collect();
+    let mut kind = None;
+    let mut write_config = false;
+    let mut path = PathBuf::from("rezaletlink.toml");
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--write-config" => write_config = true,
+            "--config" => {
+                i += 1;
+                path = args
+                    .get(i)
+                    .map(PathBuf::from)
+                    .ok_or_else(|| anyhow::anyhow!("--config needs a path"))?;
+            }
+            a if !a.starts_with('-') && kind.is_none() => {
+                kind = Some(rl_youtube::auth::OAuthKind::parse(a).ok_or_else(|| {
+                    anyhow::anyhow!("unknown OAuth client {a:?} (tv | android-vr)")
+                })?);
+            }
+            a => bail!("unexpected argument {a}\n{USAGE}"),
+        }
+        i += 1;
+    }
+    let kind =
+        kind.ok_or_else(|| anyhow::anyhow!("missing OAuth client (tv | android-vr)\n{USAGE}"))?;
+    if path.exists()
+        && let Ok(a) = read_settings(&path)
+    {
+        install_outbound(&a)?;
+    }
+    let http = rl_youtube::http::Http::new().map_err(anyhow::Error::msg)?;
+    let token = rl_youtube::auth::acquire_oauth_refresh_token(&http, kind)
+        .await
+        .map_err(anyhow::Error::msg)?;
+    if write_config {
+        write_refresh_token(&path, kind, &token)?;
+        println!("Saved {} refresh token to {}", kind.label(), path.display());
+    } else {
+        println!("Refresh token ({}): {token}", kind.label());
+        println!(
+            "Add it as {} = \"...\" in {}",
+            kind.config_key(),
+            path.display()
+        );
+    }
+    Ok(())
+}
+
+/// Add or replace one `youtube_*_refresh_tokens` line, keeping comments and other tokens.
+fn write_refresh_token(
+    path: &std::path::Path,
+    kind: rl_youtube::auth::OAuthKind,
+    token: &str,
+) -> anyhow::Result<()> {
+    let key = kind.config_key();
+    let text = std::fs::read_to_string(path).unwrap_or_default();
+    let mut out = String::new();
+    let mut found = false;
+    for line in text.lines() {
+        let trimmed = line.trim_start();
+        let same = trimmed
+            .split_once('=')
+            .map(|(k, _)| k.trim() == key)
+            .unwrap_or(false);
+        if same {
+            found = true;
+            let (_, rest) = trimmed.split_once('=').unwrap();
+            let comment = rest.find('#').map(|i| rest[i..].to_string());
+            let mut v = rest
+                .split('#')
+                .next()
+                .unwrap_or("")
+                .trim()
+                .trim_matches('"')
+                .to_string();
+            if !v.split(',').any(|t| t.trim() == token) {
+                if !v.is_empty() {
+                    v.push(',');
+                }
+                v.push_str(token);
+            }
+            out.push_str(&format!("{key} = \"{v}\""));
+            if let Some(c) = comment {
+                out.push(' ');
+                out.push_str(&c);
+            }
+            out.push('\n');
+        } else {
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    if !found {
+        if !out.is_empty() && !out.ends_with('\n') {
+            out.push('\n');
+        }
+        out.push_str(&format!("{key} = \"{token}\"\n"));
+    }
+    std::fs::write(path, out).map_err(|e| anyhow::anyhow!("cannot write {}: {e}", path.display()))
 }
 
 /// Ctrl+C, or SIGTERM on Unix (systemd, Docker); returns its name.
